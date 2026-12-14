@@ -63,7 +63,7 @@ def test_news_page_shows_three_columns_with_their_items(app_and_db):
     _item(conn, eigen, "Artikel EI")
     conn.close()
 
-    response = app.test_client().get("/", headers=AUTH)
+    response = app.test_client().get("/?breed=1", headers=AUTH)
     html = response.get_data(as_text=True)
     assert response.status_code == 200
     assert html.count('class="column"') == 3
@@ -89,3 +89,4 @@ def test_old_database_gets_groep_column(tmp_path):
     init_db(path)
     conn = connect(path)
     assert conn.execute("SELECT groep FROM sources").fetchone()[0] == "nl"
+    assert conn.execute("SELECT voedselfilter FROM sources").fetchone()[0] == "streng"

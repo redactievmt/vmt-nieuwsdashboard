@@ -315,7 +315,7 @@ def test_pagination_keeps_filters(db):
         _add_item(db, branche, f"Bericht {n:02d}", iso(now - timedelta(minutes=n + 1)))
     client = create_app(db).test_client()
 
-    page = client.get("/?categorie=Brancheorganisatie&pagina=2", headers=AUTH)
+    page = client.get("/?categorie=Brancheorganisatie&pagina=2&breed=1", headers=AUTH)
     assert page.status_code == 200
     body = page.get_data(as_text=True)
     assert "categorie=Brancheorganisatie" in body

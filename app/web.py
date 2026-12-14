@@ -11,7 +11,7 @@ from flask import Flask, Response, abort, flash, g, redirect, render_template_st
 
 from . import sources as src
 from .db import connect, init_db, iso, utcnow
-from .topics import TOPICS, matches as topic_matches
+from .topics import TOPICS, food_pass, matches as topic_matches
 from .worker import TZ
 
 PAGE_SIZE = 50
@@ -32,42 +32,54 @@ def topic_match(slug, title, lead):
     return topic_matches(slug, title, lead)
 
 
+def food_match(mode, title, lead):
+    return food_pass(mode, title, lead)
+
+
+LOGO_PATH = os.path.join(os.path.dirname(__file__), "static", "vmt-logo.png")
+
+
 BASE = """<!doctype html>
 <html lang="nl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VMT nieuws · {{ title }}</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f5f5f2;color:#1d1d1b}
-header{background:#1d3b2f;color:#fff;padding:12px 20px;display:flex;gap:20px;align-items:center}
+body{font-family:system-ui,sans-serif;margin:0;background:#fbeef4;color:#1d1d1b}
+header{background:#1f1a5c;color:#fff;padding:10px 20px;display:flex;gap:20px;align-items:center}
+.logo{background:#fff;color:#1f1a5c;font-weight:800;letter-spacing:.02em;padding:2px 7px;border-radius:4px;font-size:13px;border-bottom:3px solid #e6007e}
+header strong{font-weight:600;font-size:16px}
+.logo-box{background:#fff;border-radius:4px;padding:4px 8px;display:inline-flex;align-items:center}
+.logo-box img{display:block}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
 main{max-width:1400px;margin:0 auto;padding:20px}
 .columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
-.column h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#1d3b2f;margin:22px 0 4px}
+.column h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#e6007e;margin:22px 0 4px}
 .muted{color:#888;font-size:14px}
 @media (max-width:900px){.columns{grid-template-columns:1fr}}
-h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#555}
-.chips a{display:inline-block;margin:0 6px 6px 0;padding:5px 10px;border-radius:14px;background:#e4e4de;color:#1d1d1b;text-decoration:none;font-size:14px}
-.chips a.on{background:#1d3b2f;color:#fff}
+h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#1f1a5c}
+.chips a{display:inline-block;margin:0 5px 5px 0;padding:2px 8px;border-radius:12px;background:#fff;color:#1f1a5c;text-decoration:none;font-size:12px;border:1px solid #efc3d8}
+.chips a:hover{border-color:#e6007e}
+.chips a.on{background:#1f1a5c;color:#fff;border-color:#1f1a5c}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
 input,select{padding:6px 8px;font-size:14px}
 .item{background:#fff;border-radius:6px;padding:10px 14px;margin-bottom:8px}
 .item .meta{font-size:13px;color:#666;display:flex;gap:8px;align-items:center}
 .item .meta img{width:16px;height:16px}
-.item a.title{font-size:14px;color:#1d3b2f;text-decoration:none;font-weight:600}
+.item a.title{font-size:14px;color:#1f1a5c;text-decoration:none;font-weight:600}
 .item .lead{font-size:12px;color:#444;margin-top:4px}
 .pager{margin:20px 0;display:flex;gap:8px}
-.pager a{padding:6px 10px;background:#fff;border-radius:4px;text-decoration:none;color:#1d3b2f}
+.pager a{padding:6px 10px;background:#fff;border-radius:4px;text-decoration:none;color:#1f1a5c}
 .error{background:#fbe3e0;padding:10px 14px;border-radius:6px;margin-bottom:10px}
 .ok{background:#dff3e4;padding:10px 14px;border-radius:6px;margin-bottom:10px}
 table{width:100%;border-collapse:collapse;background:#fff}
 td,th{padding:8px;border-bottom:1px solid #eee;text-align:left;font-size:14px;vertical-align:top}
-.off{color:#a31b1b} .btn{padding:6px 12px;background:#1d3b2f;color:#fff;border:0;border-radius:4px;text-decoration:none;cursor:pointer}
+.off{color:#a31b1b} .btn{padding:6px 12px;background:#1f1a5c;color:#fff;border:0;border-radius:4px;text-decoration:none;cursor:pointer}
 .btn.danger{background:#a31b1b}
 form.stack label{display:block;margin:10px 0 2px;font-size:14px}
 form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
 </style></head>
 <body>
-<header><strong>VMT nieuws</strong>
+<header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename='vmt-logo.png') }}" alt="VMT" height="22"></span>{% else %}<span class="logo">VMT</span>{% endif %}<strong>Nieuwsdashboard</strong>
 <a href="{{ url_for('news') }}">Nieuws</a>
 <a href="{{ url_for('sources') }}">Bronnen</a></header>
 <main>
@@ -123,6 +135,7 @@ def create_app(db_path=None):
     init_db(db_path)
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path
+    app.jinja_env.globals["has_logo"] = os.path.exists(LOGO_PATH)
     app.secret_key = os.environ.get("NIEUWS_SECRET", "dev-only-change-me")
 
     password = os.environ.get("NIEUWS_PASSWORD")
@@ -146,6 +159,7 @@ def create_app(db_path=None):
             g.conn = connect(app.config["DB_PATH"])
             g.conn.create_function("has_cjk", 1, has_cjk)
             g.conn.create_function("topic_match", 3, topic_match)
+            g.conn.create_function("food_match", 3, food_match)
         return g.conn
 
     @app.teardown_request
@@ -167,6 +181,7 @@ def create_app(db_path=None):
             period = "week"
         text = request.args.get("q", "").strip()
         topic = request.args.get("onderwerp", "")
+        breed = request.args.get("breed") == "1"
         if topic not in {slug for slug, _l, _p in TOPICS}:
             topic = ""
         show_leads = request.args.get("leads", "1") != "0"
@@ -191,6 +206,8 @@ def create_app(db_path=None):
         if topic:
             where.append("topic_match(?, i.title, COALESCE(i.lead, ''))")
             params.append(topic)
+        if not breed:
+            where.append("food_match(s.voedselfilter, i.title, COALESCE(i.lead, ''))")
         base_where = " AND ".join(where)
         base_params = list(params)
 
@@ -231,6 +248,7 @@ def create_app(db_path=None):
 
         def link(**changes):
             args = {"categorie": category, "periode": period, "q": text, "onderwerp": topic,
+                    "breed": "1" if breed else "",
                     "leads": "1" if show_leads else "0", "pagina": 1}
             args.update(changes)
             args = {k: v for k, v in args.items() if v not in ("", None) and not (k == "pagina" and v == 1)}
@@ -239,7 +257,9 @@ def create_app(db_path=None):
         chips = [{"label": "Alles", "n": total_all, "href": link(categorie=""), "on": not category}]
         chips += [{"label": r["cat"], "n": r["n"], "href": link(categorie=r["cat"]), "on": category == r["cat"]}
                   for r in chip_rows]
-        topic_chips = [{"label": "Alle onderwerpen", "href": link(onderwerp=""), "on": not topic}]
+        topic_chips = [{"label": "Ook algemeen nieuws: aan" if breed else "Ook algemeen nieuws: uit",
+                        "href": link(breed="" if breed else "1"), "on": breed}]
+        topic_chips += [{"label": "Alle onderwerpen", "href": link(onderwerp=""), "on": not topic}]
         topic_chips += [{"label": label, "href": link(onderwerp=slug), "on": topic == slug}
                         for slug, label, _pattern in TOPICS]
         periods = [{"label": label, "href": link(periode=key, pagina=1), "on": key == period}
@@ -278,7 +298,7 @@ def create_app(db_path=None):
   </div>
 {% endfor %}
 </div>
-{% if pager %}<div class="pager">{% for p in pager %}<a href="{{ p.href }}" {% if p.on %}style="background:#1d3b2f;color:#fff"{% endif %}>{{ p.n }}</a>{% endfor %}</div>{% endif %}
+{% if pager %}<div class="pager">{% for p in pager %}<a href="{{ p.href }}" {% if p.on %}style="background:#1f1a5c;color:#fff"{% endif %}>{{ p.n }}</a>{% endfor %}</div>{% endif %}
 """
         leads_href = link(leads="0" if show_leads else "1")
         return _render(
@@ -339,6 +359,8 @@ def create_app(db_path=None):
   <label>Categorie</label><input type="text" name="category" list="cats" value="{{ v.category or 'Overig' }}">
   <label>Groep (bepaalt de kolom op het nieuwsoverzicht)</label>
   <select name="groep">{% for key, label in groepen.items() %}<option value="{{ key }}" {{ 'selected' if (v.groep or 'nl') == key }}>{{ label }}</option>{% endfor %}</select>
+  <label>Voedselfilter (welke artikelen van deze bron op het dashboard komen)</label>
+  <select name="voedselfilter">{% for key, label in voedselfilters.items() %}<option value="{{ key }}" {{ 'selected' if (v.voedselfilter or 'streng') == key }}>{{ label }}</option>{% endfor %}</select>
   <datalist id="cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
   <label>Controle</label>
   <select name="frequency_minutes">
@@ -352,7 +374,7 @@ def create_app(db_path=None):
   <p><button class="btn" type="submit">Opslaan</button> <a href="{{ url_for('sources') }}">annuleren</a></p>
 </form>
 """
-        return _render(title, body, v=values, errors=errors, categories=categories, groepen=src.GROUPS,
+        return _render(title, body, v=values, errors=errors, categories=categories, groepen=src.GROUPS, voedselfilters=src.FOOD_FILTERS,
                        freq=src.FREQUENCIES)
 
     @app.route("/bronnen/nieuw", methods=["GET", "POST"])

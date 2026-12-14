@@ -2,14 +2,14 @@ from app.topics import TOPICS, matches
 from app.web import topic_match
 
 
-def test_there_are_25_topics_with_unique_slugs():
-    assert len(TOPICS) == 25
-    assert len({slug for slug, _l, _p in TOPICS}) == 25
+def test_there_are_21_topics_with_unique_slugs():
+    assert len(TOPICS) == 21
+    assert len({slug for slug, _l, _p in TOPICS}) == 21
 
 
 def test_topic_matches_dutch_and_english_words():
     assert matches("wetgeving", "Nieuwe verordening voor etiketten", "")
-    assert matches("suiker", "", "Suikertaks komt er aan")
+    assert matches("eiwitten", "", "Vleesvervanger met veel eiwit")
     assert matches("eiwitten", "Plant protein boom", "")
 
 

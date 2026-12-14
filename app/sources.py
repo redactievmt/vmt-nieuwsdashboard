@@ -11,6 +11,7 @@ FREQUENCIES = {
     720: "twee keer per dag",
     1440: "dagelijks",
 }
+FOOD_FILTERS = {"streng": "Streng (alleen voedsel)", "soepel": "Soepel (ook voedselketen)", "uit": "Uit (alles)"}
 GROUPS = {"nl": "Nederlands", "buitenland": "Buitenlands", "eigen": "Eigen titels"}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -28,6 +29,7 @@ def parse_source_form(form):
     page_url = (form.get("page_url") or "").strip() or feed_url
     category = (form.get("category") or "").strip() or "Overig"
     groep = (form.get("groep") or "nl").strip()
+    voedselfilter = (form.get("voedselfilter") or "streng").strip()
     window_start = (form.get("window_start") or "").strip() or None
     window_end = (form.get("window_end") or "").strip() or None
 
@@ -35,6 +37,8 @@ def parse_source_form(form):
         errors.append("Vul een naam in.")
     if groep not in GROUPS:
         errors.append("Kies een geldige groep.")
+    if voedselfilter not in FOOD_FILTERS:
+        errors.append("Kies een geldig voedselfilter.")
     if not _is_http_url(feed_url):
         errors.append("Het feedadres moet beginnen met http:// of https:// en een domein bevatten.")
     if page_url and not _is_http_url(page_url):
@@ -60,6 +64,7 @@ def parse_source_form(form):
         "page_url": page_url,
         "category": category,
         "groep": groep,
+        "voedselfilter": voedselfilter,
         "frequency_minutes": frequency,
         "window_start": window_start,
         "window_end": window_end,
@@ -72,12 +77,12 @@ def parse_source_form(form):
 def create_source(conn, data, now=None):
     now = now or utcnow()
     cur = conn.execute(
-        """INSERT INTO sources (name, page_url, feed_url, category, groep, frequency_minutes,
+        """INSERT INTO sources (name, page_url, feed_url, category, groep, voedselfilter, frequency_minutes,
                window_start, window_end, ignore_robots, active, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
         (
             data["name"], data["page_url"], data["feed_url"], data["category"], data.get("groep", "nl"),
-            data["frequency_minutes"], data["window_start"], data["window_end"],
+            data.get("voedselfilter", "streng"), data["frequency_minutes"], data["window_start"], data["window_end"],
             data["ignore_robots"], iso(now),
         ),
     )
@@ -87,12 +92,12 @@ def create_source(conn, data, now=None):
 
 def update_source(conn, source_id, data):
     conn.execute(
-        """UPDATE sources SET name=?, page_url=?, feed_url=?, category=?, groep=?, frequency_minutes=?,
+        """UPDATE sources SET name=?, page_url=?, feed_url=?, category=?, groep=?, voedselfilter=?, frequency_minutes=?,
                window_start=?, window_end=?, ignore_robots=?, active=?
            WHERE id=?""",
         (
             data["name"], data["page_url"], data["feed_url"], data["category"], data.get("groep", "nl"),
-            data["frequency_minutes"], data["window_start"], data["window_end"],
+            data.get("voedselfilter", "streng"), data["frequency_minutes"], data["window_start"], data["window_end"],
             data["ignore_robots"], data["active"], source_id,
         ),
     )

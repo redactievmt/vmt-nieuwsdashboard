@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS sources (
     feed_url TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'Overig',
     groep TEXT NOT NULL DEFAULT 'nl',
+    voedselfilter TEXT NOT NULL DEFAULT 'streng',
     frequency_minutes INTEGER NOT NULL DEFAULT 60,
     window_start TEXT,
     window_end TEXT,
@@ -100,6 +101,8 @@ def init_db(path=None):
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(sources)")}
     if "groep" not in columns:
         conn.execute("ALTER TABLE sources ADD COLUMN groep TEXT NOT NULL DEFAULT 'nl'")
+    if "voedselfilter" not in columns:
+        conn.execute("ALTER TABLE sources ADD COLUMN voedselfilter TEXT NOT NULL DEFAULT 'streng'")
     conn.commit()
     conn.close()
 
