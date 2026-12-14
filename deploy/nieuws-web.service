@@ -1,0 +1,20 @@
+[Unit]
+Description=VMT nieuwsdashboard (webapp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nieuws
+Group=nieuws
+WorkingDirectory=/opt/nieuws
+EnvironmentFile=/opt/nieuws/.env
+ExecStart=/opt/nieuws/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 wsgi:app
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/nieuws/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from flask import Flask, Response, abort, flash, g, redirect, render_template_string, request, url_for
 
 from . import sources as src
-from .db import connect, iso, utcnow
+from .db import connect, init_db, iso, utcnow
 from .worker import TZ
 
 PAGE_SIZE = 50
@@ -82,6 +82,7 @@ def _fts_query(text):
 
 
 def create_app(db_path=None):
+    init_db(db_path)
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path
     app.secret_key = os.environ.get("NIEUWS_SECRET", "dev-only-change-me")
