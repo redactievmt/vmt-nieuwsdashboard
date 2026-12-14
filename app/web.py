@@ -3,6 +3,7 @@
 import base64
 import math
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
@@ -10,6 +11,7 @@ from flask import Flask, Response, abort, flash, g, redirect, render_template_st
 
 from . import sources as src
 from .db import connect, init_db, iso, utcnow
+from .topics import TOPICS, matches as topic_matches
 from .worker import TZ
 
 PAGE_SIZE = 50
@@ -17,6 +19,18 @@ DAGEN = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "
 MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli",
            "augustus", "september", "oktober", "november", "december"]
 PERIODS = {"vandaag": "Vandaag", "3dagen": "Laatste 3 dagen", "week": "Afgelopen week"}
+
+# Japans, Chinees en Koreaans: titels in deze schriften tonen we niet (bron publiceert soms vertalingen).
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")
+
+
+def has_cjk(text):
+    return bool(text) and _CJK.search(text) is not None
+
+
+def topic_match(slug, title, lead):
+    return topic_matches(slug, title, lead)
+
 
 BASE = """<!doctype html>
 <html lang="nl"><head><meta charset="utf-8">
@@ -26,8 +40,8 @@ BASE = """<!doctype html>
 body{font-family:system-ui,sans-serif;margin:0;background:#f5f5f2;color:#1d1d1b}
 header{background:#1d3b2f;color:#fff;padding:12px 20px;display:flex;gap:20px;align-items:center}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
-main{max-width:1280px;margin:0 auto;padding:20px}
-.stream{column-count:2;column-gap:16px}
+main{max-width:1400px;margin:0 auto;padding:20px}
+.stream{column-count:3;column-gap:16px}
 .stream h2{break-after:avoid}
 .stream .item{break-inside:avoid}
 h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#555}
@@ -38,7 +52,7 @@ input,select{padding:6px 8px;font-size:14px}
 .item{background:#fff;border-radius:6px;padding:10px 14px;margin-bottom:8px}
 .item .meta{font-size:13px;color:#666;display:flex;gap:8px;align-items:center}
 .item .meta img{width:16px;height:16px}
-.item a.title{font-size:15px;color:#1d3b2f;text-decoration:none;font-weight:600}
+.item a.title{font-size:14px;color:#1d3b2f;text-decoration:none;font-weight:600}
 .item .lead{font-size:12px;color:#444;margin-top:4px}
 .pager{margin:20px 0;display:flex;gap:8px}
 .pager a{padding:6px 10px;background:#fff;border-radius:4px;text-decoration:none;color:#1d3b2f}
@@ -109,6 +123,8 @@ def create_app(db_path=None):
     def db():
         if "conn" not in g:
             g.conn = connect(app.config["DB_PATH"])
+            g.conn.create_function("has_cjk", 1, has_cjk)
+            g.conn.create_function("topic_match", 3, topic_match)
         return g.conn
 
     @app.teardown_request
@@ -129,6 +145,9 @@ def create_app(db_path=None):
         if period not in PERIODS:
             period = "week"
         text = request.args.get("q", "").strip()
+        topic = request.args.get("onderwerp", "")
+        if topic not in {slug for slug, _l, _p in TOPICS}:
+            topic = ""
         show_leads = request.args.get("leads", "1") != "0"
         try:
             page = max(1, int(request.args.get("pagina", 1)))
@@ -142,12 +161,15 @@ def create_app(db_path=None):
         else:
             cutoff = now - timedelta(days=7)
 
-        where = ["i.sort_at >= ?"]
+        where = ["i.sort_at >= ?", "NOT has_cjk(i.title)"]
         params = [iso(cutoff)]
         fts = _fts_query(text)
         if fts:
             where.append("i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
             params.append(fts)
+        if topic:
+            where.append("topic_match(?, i.title, COALESCE(i.lead, ''))")
+            params.append(topic)
         base_where = " AND ".join(where)
         base_params = list(params)
 
@@ -193,7 +215,7 @@ def create_app(db_path=None):
             })
 
         def link(**changes):
-            args = {"categorie": category, "periode": period, "q": text,
+            args = {"categorie": category, "periode": period, "q": text, "onderwerp": topic,
                     "leads": "1" if show_leads else "0", "pagina": 1}
             args.update(changes)
             args = {k: v for k, v in args.items() if v not in ("", None) and not (k == "pagina" and v == 1)}
@@ -202,6 +224,9 @@ def create_app(db_path=None):
         chips = [{"label": "Alles", "n": total_all, "href": link(categorie=""), "on": not category}]
         chips += [{"label": r["cat"], "n": r["n"], "href": link(categorie=r["cat"]), "on": category == r["cat"]}
                   for r in chip_rows]
+        topic_chips = [{"label": "Alle onderwerpen", "href": link(onderwerp=""), "on": not topic}]
+        topic_chips += [{"label": label, "href": link(onderwerp=slug), "on": topic == slug}
+                        for slug, label, _pattern in TOPICS]
         periods = [{"label": label, "href": link(periode=key, pagina=1), "on": key == period}
                    for key, label in PERIODS.items()]
         pager = [{"n": n, "href": link(pagina=n), "on": n == page} for n in range(1, pages + 1)] if pages > 1 else []
@@ -219,6 +244,7 @@ def create_app(db_path=None):
 </div>
 <div class="bar chips">{% for p in periods %}<a class="{{ 'on' if p.on }}" href="{{ p.href }}">{{ p.label }}</a>{% endfor %}</div>
 <div class="bar chips">{% for c in chips %}<a class="{{ 'on' if c.on }}" href="{{ c.href }}">{{ c.label }} ({{ c.n }})</a>{% endfor %}</div>
+<div class="bar chips">{% for t in topic_chips %}<a class="{{ 'on' if t.on }}" href="{{ t.href }}">{{ t.label }}</a>{% endfor %}</div>
 {% if not groups %}<p>Geen artikelen gevonden voor deze filters.</p>{% endif %}
 <div class="stream">
 {% for g in groups %}
@@ -237,7 +263,7 @@ def create_app(db_path=None):
         leads_href = link(leads="0" if show_leads else "1")
         return _render(
             "Nieuws", body, category=category, period=period, text=text, show_leads=show_leads,
-            periods=periods, chips=chips, groups=groups, pager=pager, leads_href=leads_href,
+            periods=periods, chips=chips, topic_chips=topic_chips, topic=topic, groups=groups, pager=pager, leads_href=leads_href,
         )
 
     @app.route("/favicon/<int:source_id>")
