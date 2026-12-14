@@ -64,3 +64,12 @@ def test_food_pass_modes():
     assert not food_pass("streng", "Logistiek bedrijf koopt vrachtwagens")
     assert food_pass("soepel", "Koelketen wordt strenger gecontroleerd")
     assert not food_pass("soepel", "Defensie zoekt chauffeurs")
+
+
+def test_veehouderij_telt_niet_als_voedsel():
+    from app.topics import food_pass, is_food
+    assert not is_food("Liquiditeitsmarge melkveebedrijven zakt onder nul")
+    assert not is_food("Groeien naar vier rondes vleesvarkens per jaar")
+    assert not food_pass("streng", "Liquiditeitsmarge melkveebedrijven zakt onder nul")
+    assert is_food("Melkprijs stijgt voor zuivelfabrikanten")
+    assert is_food("Vleesverwerkers investeren in nieuwe lijn")
