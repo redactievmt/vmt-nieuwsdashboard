@@ -26,7 +26,10 @@ BASE = """<!doctype html>
 body{font-family:system-ui,sans-serif;margin:0;background:#f5f5f2;color:#1d1d1b}
 header{background:#1d3b2f;color:#fff;padding:12px 20px;display:flex;gap:20px;align-items:center}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
-main{max-width:920px;margin:0 auto;padding:20px}
+main{max-width:1280px;margin:0 auto;padding:20px}
+.stream{column-count:2;column-gap:16px}
+.stream h2{break-after:avoid}
+.stream .item{break-inside:avoid}
 h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#555}
 .chips a{display:inline-block;margin:0 6px 6px 0;padding:5px 10px;border-radius:14px;background:#e4e4de;color:#1d1d1b;text-decoration:none;font-size:14px}
 .chips a.on{background:#1d3b2f;color:#fff}
@@ -35,8 +38,8 @@ input,select{padding:6px 8px;font-size:14px}
 .item{background:#fff;border-radius:6px;padding:10px 14px;margin-bottom:8px}
 .item .meta{font-size:13px;color:#666;display:flex;gap:8px;align-items:center}
 .item .meta img{width:16px;height:16px}
-.item a.title{font-size:17px;color:#1d3b2f;text-decoration:none;font-weight:600}
-.item .lead{font-size:14px;color:#444;margin-top:4px}
+.item a.title{font-size:15px;color:#1d3b2f;text-decoration:none;font-weight:600}
+.item .lead{font-size:12px;color:#444;margin-top:4px}
 .pager{margin:20px 0;display:flex;gap:8px}
 .pager a{padding:6px 10px;background:#fff;border-radius:4px;text-decoration:none;color:#1d3b2f}
 .error{background:#fbe3e0;padding:10px 14px;border-radius:6px;margin-bottom:10px}
@@ -217,6 +220,7 @@ def create_app(db_path=None):
 <div class="bar chips">{% for p in periods %}<a class="{{ 'on' if p.on }}" href="{{ p.href }}">{{ p.label }}</a>{% endfor %}</div>
 <div class="bar chips">{% for c in chips %}<a class="{{ 'on' if c.on }}" href="{{ c.href }}">{{ c.label }} ({{ c.n }})</a>{% endfor %}</div>
 {% if not groups %}<p>Geen artikelen gevonden voor deze filters.</p>{% endif %}
+<div class="stream">
 {% for g in groups %}
   <h2>{{ g.heading }}</h2>
   {% for it in g["items"] %}
@@ -227,6 +231,7 @@ def create_app(db_path=None):
   </div>
   {% endfor %}
 {% endfor %}
+</div>
 {% if pager %}<div class="pager">{% for p in pager %}<a href="{{ p.href }}" {% if p.on %}style="background:#1d3b2f;color:#fff"{% endif %}>{{ p.n }}</a>{% endfor %}</div>{% endif %}
 """
         leads_href = link(leads="0" if show_leads else "1")
