@@ -20,7 +20,7 @@ MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli",
            "augustus", "september", "oktober", "november", "december"]
 PERIODS = {"vandaag": "Vandaag", "week": "Afgelopen week", "30dagen": "Afgelopen 30 dagen"}
 # Categorieën die we niet als filterknop tonen (artikelen blijven wel zichtbaar onder "alles").
-VERBORGEN_CATEGORIEEN = {"Overig", "Distributie"}
+VERBORGEN_CATEGORIEEN = {"overig", "distributie", "foodnieuws", "toezicht"}
 
 # Japans, Chinees en Koreaans: titels in deze schriften tonen we niet (bron publiceert soms vertalingen).
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")
@@ -261,7 +261,7 @@ def create_app(db_path=None):
         chips = [{"label": r["cat"], "n": r["n"],
                   "href": link(categorie="" if category == r["cat"] else r["cat"]),
                   "on": category == r["cat"]}
-                 for r in chip_rows if r["cat"] not in VERBORGEN_CATEGORIEEN]
+                 for r in chip_rows if r["cat"].lower() not in VERBORGEN_CATEGORIEEN]
         topic_chips = [{"label": "Ook algemeen nieuws: aan" if breed else "Ook algemeen nieuws: uit",
                         "href": link(breed="" if breed else "1"), "on": breed}]
         topic_chips += [{"label": "Alle onderwerpen", "href": link(onderwerp=""), "on": not topic}]
