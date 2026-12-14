@@ -324,3 +324,19 @@ def test_pagination_keeps_filters(db):
     assert "categorie=Brancheorganisatie" in body
     assert "Bericht 50" in body  # op pagina 2 staan de laatste 5
     assert "Bericht 00" not in body
+
+
+def test_onderwerpen_combineren(db):
+    now = datetime.now(UTC)
+    bron = _source(db, name="Vakblad", category="Vakblad", voedselfilter="uit")
+    _add_item(db, bron, "Nieuwe verpakking voor kaas", iso(now - timedelta(hours=1)))
+    _add_item(db, bron, "Recall van vlees in de supermarkt", iso(now - timedelta(hours=2)))
+    _add_item(db, bron, "Zonder onderwerp hier", iso(now - timedelta(hours=3)))
+    client = create_app(db).test_client()
+
+    twee = client.get("/?breed=1&onderwerp=verpakken,vlees", headers=AUTH).get_data(as_text=True)
+    assert "Nieuwe verpakking voor kaas" in twee or "Recall van vlees" in twee
+    assert "Zonder onderwerp hier" not in twee
+    assert "Selecties uitzetten" in twee
+    assert "onderwerp=verpakken%2Cvlees" in twee or "onderwerp=verpakken,vlees" in twee
+    assert client.get("/?onderwerp=onbekend", headers=AUTH).status_code == 200

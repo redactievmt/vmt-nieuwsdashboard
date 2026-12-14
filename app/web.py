@@ -20,7 +20,7 @@ MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli",
            "augustus", "september", "oktober", "november", "december"]
 PERIODS = {"vandaag": "Vandaag", "week": "Afgelopen week", "30dagen": "Afgelopen 30 dagen"}
 # Categorieën die we niet als filterknop tonen (artikelen blijven wel zichtbaar onder "alles").
-VERBORGEN_CATEGORIEEN = {"overig", "distributie", "foodnieuws", "toezicht"}
+VERBORGEN_CATEGORIEEN = {"overig", "distributie", "foodnieuws", "toezicht", "logistiek"}
 
 # Japans, Chinees en Koreaans: titels in deze schriften tonen we niet (bron publiceert soms vertalingen).
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")
@@ -183,10 +183,13 @@ def create_app(db_path=None):
         if period not in PERIODS:
             period = "30dagen"
         text = request.args.get("q", "").strip()
-        topic = request.args.get("onderwerp", "")
+        valid_topics = {slug for slug, _l, _p in TOPICS}
+        topics = []
+        for slug in request.args.get("onderwerp", "").split(","):
+            if slug in valid_topics and slug not in topics:
+                topics.append(slug)
+        topic = ",".join(topics)
         breed = request.args.get("breed") == "1"
-        if topic not in {slug for slug, _l, _p in TOPICS}:
-            topic = ""
         show_leads = request.args.get("leads", "1") != "0"
         try:
             page = max(1, int(request.args.get("pagina", 1)))
@@ -206,9 +209,10 @@ def create_app(db_path=None):
         if fts:
             where.append("i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
             params.append(fts)
-        if topic:
-            where.append("topic_match(?, i.title, COALESCE(i.lead, ''))")
-            params.append(topic)
+        if topics:
+            # Meerdere onderwerpen combineren: een artikel hoort erbij als het bij één van de gekozen onderwerpen past.
+            where.append("(" + " OR ".join("topic_match(?, i.title, COALESCE(i.lead, ''))" for _ in topics) + ")")
+            params.extend(topics)
         if not breed:
             where.append("food_match(s.voedselfilter, i.title, COALESCE(i.lead, ''))")
         base_where = " AND ".join(where)
@@ -264,9 +268,11 @@ def create_app(db_path=None):
                  for r in chip_rows if r["cat"].lower() not in VERBORGEN_CATEGORIEEN]
         topic_chips = [{"label": "Ook algemeen nieuws: aan" if breed else "Ook algemeen nieuws: uit",
                         "href": link(breed="" if breed else "1"), "on": breed}]
-        topic_chips += [{"label": "Alle onderwerpen", "href": link(onderwerp=""), "on": not topic}]
-        topic_chips += [{"label": label, "href": link(onderwerp=slug), "on": topic == slug}
-                        for slug, label, _pattern in TOPICS]
+        for slug, label, _pattern in TOPICS:
+            on = slug in topics
+            new = [t for t in topics if t != slug] if on else topics + [slug]
+            topic_chips.append({"label": label, "href": link(onderwerp=",".join(new)), "on": on})
+        topic_chips += [{"label": "Selecties uitzetten", "href": link(onderwerp=""), "on": False}]
         periods = [{"label": label, "href": link(periode=key, pagina=1), "on": key == period}
                    for key, label in PERIODS.items()]
         pager = [{"n": n, "href": link(pagina=n), "on": n == page} for n in range(1, pages + 1)] if pages > 1 else []
