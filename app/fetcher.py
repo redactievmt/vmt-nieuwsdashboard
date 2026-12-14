@@ -215,10 +215,24 @@ def fetch_favicon(source_id, page_url):
     if os.path.exists(target):
         return
     parts = urlsplit(page_url)
+    candidates = [f"{parts.scheme}://{parts.netloc}/favicon.ico"]
+    # Veel sites hebben geen /favicon.ico maar verwijzen naar een icoon in de HTML.
     try:
-        response = safe_get(f"{parts.scheme}://{parts.netloc}/favicon.ico")
-    except FetchError:
-        return
-    if response.status_code == 200 and 0 < len(response.content) < 200_000:
-        with open(target, "wb") as handle:
-            handle.write(response.content)
+        home = safe_get(page_url) if robots_allows(page_url) else None
+        if home is not None and home.status_code == 200:
+            for tag in re.findall(r"<link\b[^>]*>", home.text, flags=re.IGNORECASE):
+                if re.search(r"rel=[\"'][^\"']*icon", tag, flags=re.IGNORECASE):
+                    href = re.search(r"href=[\"']([^\"']+)[\"']", tag, flags=re.IGNORECASE)
+                    if href:
+                        candidates.insert(0, urljoin(page_url, html.unescape(href.group(1))))
+    except (FetchError, requests.RequestException):
+        pass
+    for candidate in candidates:
+        try:
+            response = safe_get(candidate)
+        except (FetchError, requests.RequestException):
+            continue
+        if response.status_code == 200 and 0 < len(response.content) < 200_000:
+            with open(target, "wb") as handle:
+                handle.write(response.content)
+            return

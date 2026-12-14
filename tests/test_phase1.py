@@ -340,3 +340,26 @@ def test_onderwerpen_combineren(db):
     assert "Selecties uitzetten" in twee
     assert "onderwerp=verpakken%2Cvlees" in twee or "onderwerp=verpakken,vlees" in twee
     assert client.get("/?onderwerp=onbekend", headers=AUTH).status_code == 200
+
+
+def test_favicon_via_html_link_als_fallback(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app import fetcher
+    monkeypatch.setattr(fetcher, "FAVICON_DIR", str(tmp_path))
+    monkeypatch.setattr(fetcher, "robots_allows", lambda url, ignore=False: True)
+    page = ('<html><head><link rel="shortcut icon" href="/static/ico.png">'
+            '<link rel="stylesheet" href="/x.css"></head></html>')
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if url.endswith("/favicon.ico"):
+            return SimpleNamespace(status_code=404, content=b"", text="")
+        if url == "https://vak.example/":
+            return SimpleNamespace(status_code=200, content=page.encode(), text=page)
+        return SimpleNamespace(status_code=200, content=b"PNGDATA", text="")
+
+    monkeypatch.setattr(fetcher, "safe_get", fake_get)
+    fetcher.fetch_favicon(7, "https://vak.example/")
+    assert (tmp_path / "7.ico").read_bytes() == b"PNGDATA"
+    assert "https://vak.example/static/ico.png" in calls
