@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS sources (
     page_url TEXT NOT NULL,
     feed_url TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'Overig',
+    groep TEXT NOT NULL DEFAULT 'nl',
     frequency_minutes INTEGER NOT NULL DEFAULT 60,
     window_start TEXT,
     window_end TEXT,
@@ -95,6 +96,10 @@ def connect(path=None):
 def init_db(path=None):
     conn = connect(path)
     conn.executescript(SCHEMA)
+    # Oudere databases hebben de kolom groep nog niet.
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(sources)")}
+    if "groep" not in columns:
+        conn.execute("ALTER TABLE sources ADD COLUMN groep TEXT NOT NULL DEFAULT 'nl'")
     conn.commit()
     conn.close()
 

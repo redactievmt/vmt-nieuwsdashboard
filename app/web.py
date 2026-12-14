@@ -41,9 +41,10 @@ body{font-family:system-ui,sans-serif;margin:0;background:#f5f5f2;color:#1d1d1b}
 header{background:#1d3b2f;color:#fff;padding:12px 20px;display:flex;gap:20px;align-items:center}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
 main{max-width:1400px;margin:0 auto;padding:20px}
-.stream{column-count:3;column-gap:16px}
-.stream h2{break-after:avoid}
-.stream .item{break-inside:avoid}
+.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.column h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#1d3b2f;margin:22px 0 4px}
+.muted{color:#888;font-size:14px}
+@media (max-width:900px){.columns{grid-template-columns:1fr}}
 h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#555}
 .chips a{display:inline-block;margin:0 6px 6px 0;padding:5px 10px;border-radius:14px;background:#e4e4de;color:#1d1d1b;text-decoration:none;font-size:14px}
 .chips a.on{background:#1d3b2f;color:#fff}
@@ -83,6 +84,26 @@ def _render(title, body, **context):
 def _local_midnight_utc(now):
     local = now.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     return local.astimezone(timezone.utc)
+
+
+# Kolommen op de nieuwspagina, in volgorde. De sleutel is de groep van de bron.
+COLUMNS = [("nl", "Nederlandse bronnen"), ("buitenland", "Buitenlandse bronnen"), ("eigen", "Eigen titels")]
+
+
+def _group_rows(rows, today):
+    """Zet items (al op volgorde) om in dagkoppen met hun artikelen."""
+    groups = []
+    for row in rows:
+        local = datetime.strptime(row["sort_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(TZ)
+        heading = _day_heading(local.date(), today)
+        if not groups or groups[-1]["heading"] != heading:
+            groups.append({"heading": heading, "items": []})
+        groups[-1]["items"].append({
+            "title": row["title"], "url": row["url"], "lead": row["lead"],
+            "source": row["source_name"], "source_id": row["source_id"],
+            "time": local.strftime("%H:%M"),
+        })
+    return groups
 
 
 def _day_heading(day, today):
@@ -187,32 +208,26 @@ def create_app(db_path=None):
             params.append(category)
         full_where = " AND ".join(where)
 
-        total = conn.execute(
-            f"SELECT COUNT(*) FROM items i JOIN sources s ON s.id = i.source_id WHERE {full_where}",
-            params,
-        ).fetchone()[0]
-        pages = max(1, math.ceil(total / PAGE_SIZE))
+        col_totals = {}
+        for key, _label in COLUMNS:
+            col_totals[key] = conn.execute(
+                f"SELECT COUNT(*) FROM items i JOIN sources s ON s.id = i.source_id WHERE {full_where} AND s.groep = ?",
+                params + [key],
+            ).fetchone()[0]
+        pages = max(1, max(math.ceil(t / PAGE_SIZE) for t in col_totals.values()))
         page = min(page, pages)
-        rows = conn.execute(
-            f"""SELECT i.*, s.name AS source_name, s.id AS source_id
-                FROM items i JOIN sources s ON s.id = i.source_id
-                WHERE {full_where}
-                ORDER BY i.sort_at DESC, i.id DESC LIMIT ? OFFSET ?""",
-            params + [PAGE_SIZE, (page - 1) * PAGE_SIZE],
-        ).fetchall()
 
         today = now.astimezone(TZ).date()
-        groups = []
-        for row in rows:
-            local = datetime.strptime(row["sort_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(TZ)
-            heading = _day_heading(local.date(), today)
-            if not groups or groups[-1]["heading"] != heading:
-                groups.append({"heading": heading, "items": []})
-            groups[-1]["items"].append({
-                "title": row["title"], "url": row["url"], "lead": row["lead"],
-                "source": row["source_name"], "source_id": row["source_id"],
-                "time": local.strftime("%H:%M"),
-            })
+        columns = []
+        for key, label in COLUMNS:
+            rows = conn.execute(
+                f"""SELECT i.*, s.name AS source_name, s.id AS source_id
+                    FROM items i JOIN sources s ON s.id = i.source_id
+                    WHERE {full_where} AND s.groep = ?
+                    ORDER BY i.sort_at DESC, i.id DESC LIMIT ? OFFSET ?""",
+                params + [key, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+            ).fetchall()
+            columns.append({"label": label, "total": col_totals[key], "groups": _group_rows(rows, today)})
 
         def link(**changes):
             args = {"categorie": category, "periode": period, "q": text, "onderwerp": topic,
@@ -245,17 +260,22 @@ def create_app(db_path=None):
 <div class="bar chips">{% for p in periods %}<a class="{{ 'on' if p.on }}" href="{{ p.href }}">{{ p.label }}</a>{% endfor %}</div>
 <div class="bar chips">{% for c in chips %}<a class="{{ 'on' if c.on }}" href="{{ c.href }}">{{ c.label }} ({{ c.n }})</a>{% endfor %}</div>
 <div class="bar chips">{% for t in topic_chips %}<a class="{{ 'on' if t.on }}" href="{{ t.href }}">{{ t.label }}</a>{% endfor %}</div>
-{% if not groups %}<p>Geen artikelen gevonden voor deze filters.</p>{% endif %}
-<div class="stream">
-{% for g in groups %}
-  <h2>{{ g.heading }}</h2>
-  {% for it in g["items"] %}
-  <div class="item">
-    <div class="meta"><img src="{{ url_for('favicon', source_id=it.source_id) }}" alt="" width="16" height="16"> {{ it.source }} · {{ it.time }}</div>
-    <a class="title" href="{{ it.url }}" rel="noopener" target="_blank">{{ it.title }}</a>
-    {% if show_leads and it.lead %}<div class="lead">{{ it.lead }}</div>{% endif %}
+{% if not total_items %}<p>Geen artikelen gevonden voor deze filters.</p>{% endif %}
+<div class="columns">
+{% for col in columns %}
+  <div class="column">
+    <h3>{{ col.label }} <small>({{ col.total }})</small></h3>
+    {% for g in col.groups %}
+      <h2>{{ g.heading }}</h2>
+      {% for it in g["items"] %}
+      <div class="item">
+        <div class="meta"><img src="{{ url_for('favicon', source_id=it.source_id) }}" alt="" width="16" height="16"> {{ it.source }} · {{ it.time }}</div>
+        <a class="title" href="{{ it.url }}" rel="noopener" target="_blank">{{ it.title }}</a>
+        {% if show_leads and it.lead %}<div class="lead">{{ it.lead }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    {% else %}<p class="muted">Geen artikelen.</p>{% endfor %}
   </div>
-  {% endfor %}
 {% endfor %}
 </div>
 {% if pager %}<div class="pager">{% for p in pager %}<a href="{{ p.href }}" {% if p.on %}style="background:#1d3b2f;color:#fff"{% endif %}>{{ p.n }}</a>{% endfor %}</div>{% endif %}
@@ -263,7 +283,8 @@ def create_app(db_path=None):
         leads_href = link(leads="0" if show_leads else "1")
         return _render(
             "Nieuws", body, category=category, period=period, text=text, show_leads=show_leads,
-            periods=periods, chips=chips, topic_chips=topic_chips, topic=topic, groups=groups, pager=pager, leads_href=leads_href,
+            periods=periods, chips=chips, topic_chips=topic_chips, topic=topic, columns=columns,
+            total_items=sum(col_totals.values()), pager=pager, leads_href=leads_href,
         )
 
     @app.route("/favicon/<int:source_id>")
@@ -289,7 +310,7 @@ def create_app(db_path=None):
 {% for s in rows %}
 <tr>
   <td>{{ s.name }}<br><small>{{ s.feed_url }}</small></td>
-  <td>{{ s.category }}</td>
+  <td>{{ s.category }}<br><small>{{ groepen[s.groep] }}</small></td>
   <td>{{ freq[s.frequency_minutes] }}{% if s.window_start %}<br><small>{{ s.window_start }}–{{ s.window_end }}</small>{% endif %}</td>
   <td>{% if s.active %}Actief{% if s.failure_count %}<br><small>{{ s.failure_count }} mislukt{{ 'e' if s.failure_count > 1 }}</small>{% endif %}
       {% if s.last_error %}<br><small>{{ s.last_error }}</small>{% endif %}
@@ -304,7 +325,7 @@ def create_app(db_path=None):
 {% else %}<tr><td colspan="6">Nog geen bronnen.</td></tr>{% endfor %}
 </table>
 """
-        return _render("Bronnen", body, rows=rows, freq=src.FREQUENCIES)
+        return _render("Bronnen", body, rows=rows, freq=src.FREQUENCIES, groepen=src.GROUPS)
 
     def _form_page(title, values, errors, source_id=None):
         categories = [r["category"] for r in db().execute("SELECT DISTINCT category FROM sources ORDER BY category")]
@@ -316,6 +337,8 @@ def create_app(db_path=None):
   <label>Feedadres (RSS of Atom)</label><input type="text" name="feed_url" value="{{ v.feed_url or '' }}" required>
   <label>Paginaadres (optioneel, alleen voor de link)</label><input type="text" name="page_url" value="{{ v.page_url or '' }}">
   <label>Categorie</label><input type="text" name="category" list="cats" value="{{ v.category or 'Overig' }}">
+  <label>Groep (bepaalt de kolom op het nieuwsoverzicht)</label>
+  <select name="groep">{% for key, label in groepen.items() %}<option value="{{ key }}" {{ 'selected' if (v.groep or 'nl') == key }}>{{ label }}</option>{% endfor %}</select>
   <datalist id="cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
   <label>Controle</label>
   <select name="frequency_minutes">
@@ -329,7 +352,7 @@ def create_app(db_path=None):
   <p><button class="btn" type="submit">Opslaan</button> <a href="{{ url_for('sources') }}">annuleren</a></p>
 </form>
 """
-        return _render(title, body, v=values, errors=errors, categories=categories,
+        return _render(title, body, v=values, errors=errors, categories=categories, groepen=src.GROUPS,
                        freq=src.FREQUENCIES)
 
     @app.route("/bronnen/nieuw", methods=["GET", "POST"])
@@ -341,7 +364,7 @@ def create_app(db_path=None):
                 flash("Bron opgeslagen. De eerste controle volgt binnen een minuut.")
                 return redirect(url_for("sources"))
             return _form_page("Bron toevoegen", request.form, errors)
-        return _form_page("Bron toevoegen", {"category": "Overig", "frequency_minutes": 60, "active": "on"}, [])
+        return _form_page("Bron toevoegen", {"category": "Overig", "groep": "nl", "frequency_minutes": 60, "active": "on"}, [])
 
     @app.route("/bronnen/<int:source_id>/bewerken", methods=["GET", "POST"])
     def source_edit(source_id):
