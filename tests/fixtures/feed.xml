@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Voorbeeld voedingsnieuws</title>
+    <link>https://voorbeeld.example/nieuws</link>
+    <item>
+      <title>Nieuwe fabriek voor zuivel geopend</title>
+      <link>https://voorbeeld.example/nieuws/zuivel-fabriek</link>
+      <description><![CDATA[<p>De fabriek in <b>Friesland</b> verwerkt <em>dagelijks</em> melk.</p>]]></description>
+      <pubDate>Mon, 14 Dec 2026 08:30:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Voedselveiligheid: nieuwe richtlijn voor bakkerijen</title>
+      <link>https://voorbeeld.example/nieuws/richtlijn-bakkerijen</link>
+      <description>Het toezicht wordt strenger voor allergenen.</description>
+      <pubDate>Sun, 13 Dec 2026 15:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Zonder link, dus overslaan</title>
+      <description>Dit artikel heeft geen adres.</description>
+      <pubDate>Sun, 13 Dec 2026 10:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Logistiek: nieuw distributiecentrum in Venlo</title>
+      <link>https://voorbeeld.example/nieuws/distributiecentrum-venlo</link>
+      <description>Het centrum moet in 2027 open gaan.</description>
+      <pubDate>Wed, 09 Dec 2026 09:00:00 +0000</pubDate>
+    </item>
+  </channel>
+</rss>

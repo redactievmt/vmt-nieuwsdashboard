@@ -1,0 +1,353 @@
+"""Webpagina's: de nieuwsstroom en het bronnenbeheer."""
+
+import base64
+import math
+import os
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
+
+from flask import Flask, Response, abort, flash, g, redirect, render_template_string, request, url_for
+
+from . import sources as src
+from .db import connect, iso, utcnow
+from .worker import TZ
+
+PAGE_SIZE = 50
+DAGEN = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"]
+MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli",
+           "augustus", "september", "oktober", "november", "december"]
+PERIODS = {"vandaag": "Vandaag", "3dagen": "Laatste 3 dagen", "week": "Afgelopen week"}
+
+BASE = """<!doctype html>
+<html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMT nieuws · {{ title }}</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f5f5f2;color:#1d1d1b}
+header{background:#1d3b2f;color:#fff;padding:12px 20px;display:flex;gap:20px;align-items:center}
+header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
+main{max-width:920px;margin:0 auto;padding:20px}
+h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#555}
+.chips a{display:inline-block;margin:0 6px 6px 0;padding:5px 10px;border-radius:14px;background:#e4e4de;color:#1d1d1b;text-decoration:none;font-size:14px}
+.chips a.on{background:#1d3b2f;color:#fff}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+input,select{padding:6px 8px;font-size:14px}
+.item{background:#fff;border-radius:6px;padding:10px 14px;margin-bottom:8px}
+.item .meta{font-size:13px;color:#666;display:flex;gap:8px;align-items:center}
+.item .meta img{width:16px;height:16px}
+.item a.title{font-size:17px;color:#1d3b2f;text-decoration:none;font-weight:600}
+.item .lead{font-size:14px;color:#444;margin-top:4px}
+.pager{margin:20px 0;display:flex;gap:8px}
+.pager a{padding:6px 10px;background:#fff;border-radius:4px;text-decoration:none;color:#1d3b2f}
+.error{background:#fbe3e0;padding:10px 14px;border-radius:6px;margin-bottom:10px}
+.ok{background:#dff3e4;padding:10px 14px;border-radius:6px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;background:#fff}
+td,th{padding:8px;border-bottom:1px solid #eee;text-align:left;font-size:14px;vertical-align:top}
+.off{color:#a31b1b} .btn{padding:6px 12px;background:#1d3b2f;color:#fff;border:0;border-radius:4px;text-decoration:none;cursor:pointer}
+.btn.danger{background:#a31b1b}
+form.stack label{display:block;margin:10px 0 2px;font-size:14px}
+form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
+</style></head>
+<body>
+<header><strong>VMT nieuws</strong>
+<a href="{{ url_for('news') }}">Nieuws</a>
+<a href="{{ url_for('sources') }}">Bronnen</a></header>
+<main>
+{% with messages = get_flashed_messages() %}{% for m in messages %}<div class="ok">{{ m }}</div>{% endfor %}{% endwith %}
+{{ body|safe }}
+</main></body></html>"""
+
+
+def _render(title, body, **context):
+    inner = render_template_string(body, title=title, **context)
+    return render_template_string(BASE, title=title, body=inner)
+
+
+def _local_midnight_utc(now):
+    local = now.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    return local.astimezone(timezone.utc)
+
+
+def _day_heading(day, today):
+    if day == today:
+        return "Vandaag"
+    if day == today - timedelta(days=1):
+        return "Gisteren"
+    return f"{DAGEN[day.weekday()].capitalize()} {day.day} {MAANDEN[day.month - 1]}"
+
+
+def _fts_query(text):
+    words = [w for w in text.split() if w]
+    return " ".join('"' + w.replace('"', '""') + '"*' for w in words)
+
+
+def create_app(db_path=None):
+    app = Flask(__name__)
+    app.config["DB_PATH"] = db_path
+    app.secret_key = os.environ.get("NIEUWS_SECRET", "dev-only-change-me")
+
+    password = os.environ.get("NIEUWS_PASSWORD")
+
+    @app.before_request
+    def require_login():
+        if not password:
+            return Response("NIEUWS_PASSWORD is niet ingesteld op de server.", status=503)
+        if request.path == "/health":
+            return None
+        auth = request.authorization
+        if not auth or auth.password != password:
+            return Response(
+                "Inloggen vereist", status=401,
+                headers={"WWW-Authenticate": 'Basic realm="VMT nieuws"'},
+            )
+        return None
+
+    def db():
+        if "conn" not in g:
+            g.conn = connect(app.config["DB_PATH"])
+        return g.conn
+
+    @app.teardown_request
+    def close_db(_exc):
+        conn = g.pop("conn", None)
+        if conn is not None:
+            conn.close()
+
+    @app.route("/health")
+    def health():
+        return "ok"
+
+    @app.route("/")
+    def news():
+        now = utcnow()
+        category = request.args.get("categorie", "")
+        period = request.args.get("periode", "week")
+        if period not in PERIODS:
+            period = "week"
+        text = request.args.get("q", "").strip()
+        show_leads = request.args.get("leads", "1") != "0"
+        try:
+            page = max(1, int(request.args.get("pagina", 1)))
+        except ValueError:
+            page = 1
+
+        if period == "vandaag":
+            cutoff = _local_midnight_utc(now)
+        elif period == "3dagen":
+            cutoff = now - timedelta(days=3)
+        else:
+            cutoff = now - timedelta(days=7)
+
+        where = ["i.sort_at >= ?"]
+        params = [iso(cutoff)]
+        fts = _fts_query(text)
+        if fts:
+            where.append("i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
+            params.append(fts)
+        base_where = " AND ".join(where)
+        base_params = list(params)
+
+        conn = db()
+        chip_rows = conn.execute(
+            f"""SELECT s.category AS cat, COUNT(*) AS n FROM items i
+                JOIN sources s ON s.id = i.source_id
+                WHERE {base_where} GROUP BY s.category ORDER BY n DESC, s.category""",
+            base_params,
+        ).fetchall()
+        total_all = sum(row["n"] for row in chip_rows)
+
+        if category:
+            where.append("s.category = ?")
+            params.append(category)
+        full_where = " AND ".join(where)
+
+        total = conn.execute(
+            f"SELECT COUNT(*) FROM items i JOIN sources s ON s.id = i.source_id WHERE {full_where}",
+            params,
+        ).fetchone()[0]
+        pages = max(1, math.ceil(total / PAGE_SIZE))
+        page = min(page, pages)
+        rows = conn.execute(
+            f"""SELECT i.*, s.name AS source_name, s.id AS source_id
+                FROM items i JOIN sources s ON s.id = i.source_id
+                WHERE {full_where}
+                ORDER BY i.sort_at DESC, i.id DESC LIMIT ? OFFSET ?""",
+            params + [PAGE_SIZE, (page - 1) * PAGE_SIZE],
+        ).fetchall()
+
+        today = now.astimezone(TZ).date()
+        groups = []
+        for row in rows:
+            local = datetime.strptime(row["sort_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(TZ)
+            heading = _day_heading(local.date(), today)
+            if not groups or groups[-1]["heading"] != heading:
+                groups.append({"heading": heading, "items": []})
+            groups[-1]["items"].append({
+                "title": row["title"], "url": row["url"], "lead": row["lead"],
+                "source": row["source_name"], "source_id": row["source_id"],
+                "time": local.strftime("%H:%M"),
+            })
+
+        def link(**changes):
+            args = {"categorie": category, "periode": period, "q": text,
+                    "leads": "1" if show_leads else "0", "pagina": 1}
+            args.update(changes)
+            args = {k: v for k, v in args.items() if v not in ("", None) and not (k == "pagina" and v == 1)}
+            return "?" + urlencode(args)
+
+        chips = [{"label": "Alles", "n": total_all, "href": link(categorie=""), "on": not category}]
+        chips += [{"label": r["cat"], "n": r["n"], "href": link(categorie=r["cat"]), "on": category == r["cat"]}
+                  for r in chip_rows]
+        periods = [{"label": label, "href": link(periode=key, pagina=1), "on": key == period}
+                   for key, label in PERIODS.items()]
+        pager = [{"n": n, "href": link(pagina=n), "on": n == page} for n in range(1, pages + 1)] if pages > 1 else []
+
+        body = """
+<div class="bar">
+  <form method="get" style="display:flex;gap:8px;flex:1">
+    <input type="hidden" name="categorie" value="{{ category }}">
+    <input type="hidden" name="periode" value="{{ period }}">
+    <input type="hidden" name="leads" value="{{ '1' if show_leads else '0' }}">
+    <input type="search" name="q" value="{{ text }}" placeholder="Zoek in titels en samenvattingen" style="flex:1">
+    <button class="btn" type="submit">Zoek</button>
+  </form>
+  <a href="{{ leads_href }}">{{ 'Verberg samenvattingen' if show_leads else 'Toon samenvattingen' }}</a>
+</div>
+<div class="bar chips">{% for p in periods %}<a class="{{ 'on' if p.on }}" href="{{ p.href }}">{{ p.label }}</a>{% endfor %}</div>
+<div class="bar chips">{% for c in chips %}<a class="{{ 'on' if c.on }}" href="{{ c.href }}">{{ c.label }} ({{ c.n }})</a>{% endfor %}</div>
+{% if not groups %}<p>Geen artikelen gevonden voor deze filters.</p>{% endif %}
+{% for g in groups %}
+  <h2>{{ g.heading }}</h2>
+  {% for it in g["items"] %}
+  <div class="item">
+    <div class="meta"><img src="{{ url_for('favicon', source_id=it.source_id) }}" alt="" width="16" height="16"> {{ it.source }} · {{ it.time }}</div>
+    <a class="title" href="{{ it.url }}" rel="noopener" target="_blank">{{ it.title }}</a>
+    {% if show_leads and it.lead %}<div class="lead">{{ it.lead }}</div>{% endif %}
+  </div>
+  {% endfor %}
+{% endfor %}
+{% if pager %}<div class="pager">{% for p in pager %}<a href="{{ p.href }}" {% if p.on %}style="background:#1d3b2f;color:#fff"{% endif %}>{{ p.n }}</a>{% endfor %}</div>{% endif %}
+"""
+        leads_href = link(leads="0" if show_leads else "1")
+        return _render(
+            "Nieuws", body, category=category, period=period, text=text, show_leads=show_leads,
+            periods=periods, chips=chips, groups=groups, pager=pager, leads_href=leads_href,
+        )
+
+    @app.route("/favicon/<int:source_id>")
+    def favicon(source_id):
+        from .fetcher import FAVICON_DIR
+        path = os.path.join(FAVICON_DIR, f"{source_id}.ico")
+        if os.path.exists(path):
+            with open(path, "rb") as handle:
+                return Response(handle.read(), mimetype="image/x-icon")
+        blank = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+        return Response(blank, mimetype="image/gif")
+
+    @app.route("/bronnen")
+    def sources():
+        rows = db().execute(
+            """SELECT s.*, (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id) AS items
+               FROM sources s ORDER BY s.active DESC, s.category, s.name"""
+        ).fetchall()
+        body = """
+<p><a class="btn" href="{{ url_for('source_new') }}">Bron toevoegen</a></p>
+<table>
+<tr><th>Naam</th><th>Categorie</th><th>Frequentie</th><th>Status</th><th>Artikelen</th><th></th></tr>
+{% for s in rows %}
+<tr>
+  <td>{{ s.name }}<br><small>{{ s.feed_url }}</small></td>
+  <td>{{ s.category }}</td>
+  <td>{{ freq[s.frequency_minutes] }}{% if s.window_start %}<br><small>{{ s.window_start }}–{{ s.window_end }}</small>{% endif %}</td>
+  <td>{% if s.active %}Actief{% if s.failure_count %}<br><small>{{ s.failure_count }} mislukt{{ 'e' if s.failure_count > 1 }}</small>{% endif %}
+      {% if s.last_error %}<br><small>{{ s.last_error }}</small>{% endif %}
+      {% else %}<span class="off">Uitgeschakeld</span><br><small>{{ s.disabled_reason }}<br>sinds {{ s.disabled_at }}</small>{% endif %}</td>
+  <td>{{ s.items }}</td>
+  <td>
+    <a href="{{ url_for('source_edit', source_id=s.id) }}">bewerken</a><br>
+    <a href="{{ url_for('source_delete', source_id=s.id) }}">verwijderen</a>
+    {% if not s.active %}<form method="post" action="{{ url_for('source_reactivate', source_id=s.id) }}"><button class="btn" type="submit">Weer aanzetten</button></form>{% endif %}
+  </td>
+</tr>
+{% else %}<tr><td colspan="6">Nog geen bronnen.</td></tr>{% endfor %}
+</table>
+"""
+        return _render("Bronnen", body, rows=rows, freq=src.FREQUENCIES)
+
+    def _form_page(title, values, errors, source_id=None):
+        categories = [r["category"] for r in db().execute("SELECT DISTINCT category FROM sources ORDER BY category")]
+        body = """
+<h2>{{ title }}</h2>
+{% for e in errors %}<div class="error">{{ e }}</div>{% endfor %}
+<form method="post" class="stack">
+  <label>Naam</label><input type="text" name="name" value="{{ v.name or '' }}" required>
+  <label>Feedadres (RSS of Atom)</label><input type="text" name="feed_url" value="{{ v.feed_url or '' }}" required>
+  <label>Paginaadres (optioneel, alleen voor de link)</label><input type="text" name="page_url" value="{{ v.page_url or '' }}">
+  <label>Categorie</label><input type="text" name="category" list="cats" value="{{ v.category or 'Overig' }}">
+  <datalist id="cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+  <label>Controle</label>
+  <select name="frequency_minutes">
+    {% for minutes, label in freq.items() %}<option value="{{ minutes }}" {{ 'selected' if (v.frequency_minutes or 60)|int == minutes }}>{{ label }}</option>{% endfor %}
+  </select>
+  <label>Actief venster (optioneel, bijv. 07:00 en 19:00; Nederlandse tijd)</label>
+  <input type="text" name="window_start" value="{{ v.window_start or '' }}" placeholder="07:00" style="width:90px">
+  <input type="text" name="window_end" value="{{ v.window_end or '' }}" placeholder="19:00" style="width:90px">
+  <label><input type="checkbox" name="ignore_robots" {{ 'checked' if v.ignore_robots }}> robots.txt negeren (redactiebesluit)</label>
+  {% if source_id %}<label><input type="checkbox" name="active" {{ 'checked' if v.active }}> Actief</label>{% endif %}
+  <p><button class="btn" type="submit">Opslaan</button> <a href="{{ url_for('sources') }}">annuleren</a></p>
+</form>
+"""
+        return _render(title, body, v=values, errors=errors, categories=categories,
+                       freq=src.FREQUENCIES)
+
+    @app.route("/bronnen/nieuw", methods=["GET", "POST"])
+    def source_new():
+        if request.method == "POST":
+            data, errors = src.parse_source_form(request.form)
+            if not errors:
+                src.create_source(db(), data)
+                flash("Bron opgeslagen. De eerste controle volgt binnen een minuut.")
+                return redirect(url_for("sources"))
+            return _form_page("Bron toevoegen", request.form, errors)
+        return _form_page("Bron toevoegen", {"category": "Overig", "frequency_minutes": 60, "active": "on"}, [])
+
+    @app.route("/bronnen/<int:source_id>/bewerken", methods=["GET", "POST"])
+    def source_edit(source_id):
+        row = db().execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        if row is None:
+            abort(404)
+        if request.method == "POST":
+            data, errors = src.parse_source_form(request.form)
+            if not errors:
+                src.update_source(db(), source_id, data)
+                flash("Bron bijgewerkt.")
+                return redirect(url_for("sources"))
+            return _form_page("Bron bewerken", request.form, errors, source_id)
+        return _form_page("Bron bewerken", dict(row), [], source_id)
+
+    @app.route("/bronnen/<int:source_id>/verwijderen", methods=["GET", "POST"])
+    def source_delete(source_id):
+        conn = db()
+        row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        if row is None:
+            abort(404)
+        if request.method == "POST":
+            count = src.delete_source(conn, source_id)
+            flash(f"Bron verwijderd, samen met {count} artikelen.")
+            return redirect(url_for("sources"))
+        body = """
+<h2>Bron verwijderen</h2>
+<p>Weet je zeker dat je <strong>{{ name }}</strong> wilt verwijderen? Dit verwijdert ook
+<strong>{{ count }}</strong> artikelen. Dat kan niet ongedaan worden gemaakt.</p>
+<form method="post"><button class="btn danger" type="submit">Ja, verwijderen</button>
+<a href="{{ url_for('sources') }}">annuleren</a></form>
+"""
+        return _render("Verwijderen", body, name=row["name"], count=src.count_items(conn, source_id))
+
+    @app.route("/bronnen/<int:source_id>/inschakelen", methods=["POST"])
+    def source_reactivate(source_id):
+        src.reactivate_source(db(), source_id)
+        flash("Bron staat weer aan. De eerstvolgende controle volgt binnen een minuut.")
+        return redirect(url_for("sources"))
+
+    return app
