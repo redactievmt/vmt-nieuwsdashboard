@@ -293,11 +293,14 @@ def test_news_page_filters_by_category_period_and_search(db):
     _add_item(db, branche, "Oude melding", iso(now - timedelta(days=10)))
     client = create_app(db).test_client()
 
-    page = client.get("/", headers=AUTH).get_data(as_text=True)
+    page = client.get("/?periode=week", headers=AUTH).get_data(as_text=True)
     assert "Zuivel fabriek Friesland" in page
     assert "Bakkerij richtlijn allergenen" in page
     assert "Oude melding" not in page  # buiten het week-filter
-    assert "Alles (2)" in page
+    assert "Brancheorganisatie (1)" in page  # het oude bericht valt buiten de week
+
+    maand = client.get("/?breed=1", headers=AUTH).get_data(as_text=True)  # standaard: 30 dagen
+    assert "Oude melding" in maand
 
     zoek = client.get("/?q=zuivel", headers=AUTH).get_data(as_text=True)
     assert "Zuivel fabriek Friesland" in zoek

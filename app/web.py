@@ -18,7 +18,9 @@ PAGE_SIZE = 50
 DAGEN = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"]
 MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli",
            "augustus", "september", "oktober", "november", "december"]
-PERIODS = {"vandaag": "Vandaag", "3dagen": "Laatste 3 dagen", "week": "Afgelopen week"}
+PERIODS = {"vandaag": "Vandaag", "week": "Afgelopen week", "30dagen": "Afgelopen 30 dagen"}
+# Categorieën die we niet als filterknop tonen (artikelen blijven wel zichtbaar onder "alles").
+VERBORGEN_CATEGORIEEN = {"Overig", "Distributie"}
 
 # Japans, Chinees en Koreaans: titels in deze schriften tonen we niet (bron publiceert soms vertalingen).
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")
@@ -53,11 +55,12 @@ header strong{font-weight:600;font-size:16px}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
 main{max-width:1400px;margin:0 auto;padding:20px}
 .columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
-.column h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#e6007e;margin:22px 0 4px}
+.column h3{font-size:16px;text-transform:uppercase;letter-spacing:.04em;color:#e6007e;margin:22px 0 4px}
 .muted{color:#888;font-size:14px}
 @media (max-width:900px){.columns{grid-template-columns:1fr}}
 h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#1f1a5c}
-.chips a{display:inline-block;margin:0 5px 5px 0;padding:2px 8px;border-radius:12px;background:#fff;color:#1f1a5c;text-decoration:none;font-size:12px;border:1px solid #efc3d8}
+.bar.chips{gap:2px;margin:3px 0}
+.chips a{display:inline-block;margin:0;padding:2px 8px;border-radius:12px;background:#fff;color:#1f1a5c;text-decoration:none;font-size:12px;border:1px solid #efc3d8}
 .chips a:hover{border-color:#e6007e}
 .chips a.on{background:#1f1a5c;color:#fff;border-color:#1f1a5c}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
@@ -176,9 +179,9 @@ def create_app(db_path=None):
     def news():
         now = utcnow()
         category = request.args.get("categorie", "")
-        period = request.args.get("periode", "week")
+        period = request.args.get("periode", "30dagen")
         if period not in PERIODS:
-            period = "week"
+            period = "30dagen"
         text = request.args.get("q", "").strip()
         topic = request.args.get("onderwerp", "")
         breed = request.args.get("breed") == "1"
@@ -192,10 +195,10 @@ def create_app(db_path=None):
 
         if period == "vandaag":
             cutoff = _local_midnight_utc(now)
-        elif period == "3dagen":
-            cutoff = now - timedelta(days=3)
-        else:
+        elif period == "week":
             cutoff = now - timedelta(days=7)
+        else:
+            cutoff = now - timedelta(days=30)
 
         where = ["i.sort_at >= ?", "NOT has_cjk(i.title)"]
         params = [iso(cutoff)]
@@ -254,9 +257,11 @@ def create_app(db_path=None):
             args = {k: v for k, v in args.items() if v not in ("", None) and not (k == "pagina" and v == 1)}
             return "?" + urlencode(args)
 
-        chips = [{"label": "Alles", "n": total_all, "href": link(categorie=""), "on": not category}]
-        chips += [{"label": r["cat"], "n": r["n"], "href": link(categorie=r["cat"]), "on": category == r["cat"]}
-                  for r in chip_rows]
+        # Geen "Alles"-knop: een actieve categorie zet je uit door er nogmaals op te klikken.
+        chips = [{"label": r["cat"], "n": r["n"],
+                  "href": link(categorie="" if category == r["cat"] else r["cat"]),
+                  "on": category == r["cat"]}
+                 for r in chip_rows if r["cat"] not in VERBORGEN_CATEGORIEEN]
         topic_chips = [{"label": "Ook algemeen nieuws: aan" if breed else "Ook algemeen nieuws: uit",
                         "href": link(breed="" if breed else "1"), "on": breed}]
         topic_chips += [{"label": "Alle onderwerpen", "href": link(onderwerp=""), "on": not topic}]
