@@ -43,7 +43,7 @@ FOOD_PATTERN = re.compile(
     r"foodservice|food service|horeca|catering|beverage\w*|frisdrank\w*|soft drink\w*|"
     r"bier\b|beer\w*|wijn\w*|wine\w*|koffie\w*|coffee\w*|thee\b|tea\b|chocolad\w*|chocolate\w*|"
     r"snoep\w*|confection\w*|snack\w*|zuivel\w*|dairy|vlees(?!varken|kip|rund|kalf|vee|koe)\w*|meat\w*|kaas\w*|cheese\w*|"
-    r"melk(?!vee)\w*|milk\w*|brood\w*|bread\w*|bakker\w*|bakery|bakkerij\w*|groente\w*|vegetable\w*|"
+    r"melk(?!vee)\w*|milk\w*|brood\w*|bread\w*|bakker\w*|bakery|bakkerij\w*|groente(?!man\b)\w*|vegetable\w*|"
     r"fruit\w*|aardappel\w*|potato\w*|agf|vis\b|vissen|seafood|eiwit\w*|protein\w*|"
     r"vleesvervang\w*|plant-based|vegan\w*|vegetarisch\w*|vegetarian\w*|ingrediënt\w*|ingredient\w*|"
     r"additief\w*|additives?|e-?nummer\w*|suiker\w*|sugar\w*|kruiden\w*|spice\w*|"

@@ -80,3 +80,9 @@ def test_food_gate_drinken_is_te_algemeen():
     from app.topics import food_pass
     assert not food_pass("streng", "Singapore vindt drinken uit de plee gewoon")
     assert food_pass("streng", "Nieuwe zuivelfabriek opent")
+
+
+def test_groenteman_is_geen_voedsel():
+    from app.topics import food_pass
+    assert not food_pass("streng", "Na verhuizing Van Roosmalen en Groenteman verhuist naar RTL 4")
+    assert food_pass("streng", "Groente en fruit wordt duurder")
