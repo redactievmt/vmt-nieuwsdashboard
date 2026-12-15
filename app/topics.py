@@ -40,7 +40,7 @@ TOPICS = [
 # Voedselpoort: alleen artikelen met een voedsel- of voedselsectorterm.
 FOOD_PATTERN = re.compile(
     r"\b(voedsel\w*|voeding\w*|food\w*|levensmiddel\w*|supermarkt\w*|supermarket\w*|grocer\w*|"
-    r"foodservice|food service|horeca|catering|drank\w*|drink\w*|beverage\w*|frisdrank\w*|soft drink\w*|"
+    r"foodservice|food service|horeca|catering|beverage\w*|frisdrank\w*|soft drink\w*|"
     r"bier\b|beer\w*|wijn\w*|wine\w*|koffie\w*|coffee\w*|thee\b|tea\b|chocolad\w*|chocolate\w*|"
     r"snoep\w*|confection\w*|snack\w*|zuivel\w*|dairy|vlees(?!varken|kip|rund|kalf|vee|koe)\w*|meat\w*|kaas\w*|cheese\w*|"
     r"melk(?!vee)\w*|milk\w*|brood\w*|bread\w*|bakker\w*|bakery|bakkerij\w*|groente\w*|vegetable\w*|"

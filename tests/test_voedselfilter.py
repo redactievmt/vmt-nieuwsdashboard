@@ -73,3 +73,10 @@ def test_veehouderij_telt_niet_als_voedsel():
     assert not food_pass("streng", "Liquiditeitsmarge melkveebedrijven zakt onder nul")
     assert is_food("Melkprijs stijgt voor zuivelfabrikanten")
     assert is_food("Vleesverwerkers investeren in nieuwe lijn")
+
+
+
+def test_food_gate_drinken_is_te_algemeen():
+    from app.topics import food_pass
+    assert not food_pass("streng", "Singapore vindt drinken uit de plee gewoon")
+    assert food_pass("streng", "Nieuwe zuivelfabriek opent")
