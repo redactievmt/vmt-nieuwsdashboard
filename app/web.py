@@ -90,7 +90,7 @@ form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
 <body>
 <header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename='vmt-logo.png') }}" alt="VMT" height="22"></span>{% else %}<span class="logo">VMT</span>{% endif %}<strong>Nieuwsdashboard</strong>
 <a href="{{ url_for('news') }}">Nieuws</a>
-{% if session.get('ingelogd') %}<a href="{{ url_for('sources') }}">Bronnen</a><a href="{{ url_for('logout') }}">Uitloggen</a>{% endif %}</header>
+<a href="{{ url_for('sources') }}">Bronnen</a><a href="{{ url_for('logout') }}">Uitloggen</a></header>
 <main>
 {% with messages = get_flashed_messages() %}{% for m in messages %}<div class="ok">{{ m }}</div>{% endfor %}{% endwith %}
 {{ body|safe }}
@@ -163,6 +163,8 @@ def create_app(db_path=None):
         # Een Basic-auth-header werkt ook nog (voor scripts); er komt geen inlogpopup meer.
         auth = request.authorization
         if auth and auth.username == "redactie" and hmac.compare_digest(auth.password or "", password):
+            session["ingelogd"] = True
+            session.permanent = True
             return None
         return redirect(url_for("login", naar=request.full_path if request.query_string else request.path))
 
