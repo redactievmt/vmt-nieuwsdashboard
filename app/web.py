@@ -1,13 +1,14 @@
 """Webpagina's: de nieuwsstroom en het bronnenbeheer."""
 
-import base64
+import hashlib
+import hmac
 import math
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
-from flask import Flask, Response, abort, flash, g, redirect, render_template_string, request, url_for
+from flask import Flask, Response, abort, flash, g, redirect, render_template_string, request, session, url_for
 
 from . import sources as src
 from .db import connect, init_db, iso, utcnow
@@ -50,6 +51,9 @@ body{font-family:system-ui,sans-serif;margin:0;background:#fbeef4;color:#1d1d1b}
 header{background:#1f1a5c;color:#fff;padding:10px 20px;display:flex;gap:20px;align-items:center}
 .logo{background:#fff;color:#1f1a5c;font-weight:800;letter-spacing:.02em;padding:2px 7px;border-radius:4px;font-size:13px;border-bottom:3px solid #e6007e}
 header strong{font-weight:600;font-size:16px}
+.login{max-width:340px;margin:40px auto;background:#fff;border-radius:6px;padding:20px}
+.login h2{margin-top:0}
+.fout{background:#fde8f2;color:#8a0045;padding:8px 10px;border-radius:4px;margin-bottom:10px;font-size:14px}
 .logo-box{background:#fff;border-radius:4px;padding:4px 8px;display:inline-flex;align-items:center}
 .logo-box img{display:block}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
@@ -86,7 +90,7 @@ form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
 <body>
 <header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename='vmt-logo.png') }}" alt="VMT" height="22"></span>{% else %}<span class="logo">VMT</span>{% endif %}<strong>Nieuwsdashboard</strong>
 <a href="{{ url_for('news') }}">Nieuws</a>
-<a href="{{ url_for('sources') }}">Bronnen</a></header>
+{% if session.get('ingelogd') %}<a href="{{ url_for('sources') }}">Bronnen</a><a href="{{ url_for('logout') }}">Uitloggen</a>{% endif %}</header>
 <main>
 {% with messages = get_flashed_messages() %}{% for m in messages %}<div class="ok">{{ m }}</div>{% endfor %}{% endwith %}
 {{ body|safe }}
@@ -142,23 +146,63 @@ def create_app(db_path=None):
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path
     app.jinja_env.globals["has_logo"] = os.path.exists(LOGO_PATH)
-    app.secret_key = os.environ.get("NIEUWS_SECRET", "dev-only-change-me")
-
     password = os.environ.get("NIEUWS_PASSWORD")
+    # Sessiesleutel: eigen NIEUWS_SECRET, anders afgeleid van het wachtwoord (nooit een vaste standaard).
+    app.secret_key = os.environ.get("NIEUWS_SECRET") or hashlib.sha256(
+        ("sessie:" + (password or "geen-wachtwoord")).encode()).hexdigest()
+    app.permanent_session_lifetime = timedelta(days=7)
 
     @app.before_request
     def require_login():
         if not password:
             return Response("NIEUWS_PASSWORD is niet ingesteld op de server.", status=503)
-        if request.path == "/health":
+        if request.path in ("/health", "/login") or request.path.startswith("/static/"):
             return None
+        if session.get("ingelogd"):
+            return None
+        # Een Basic-auth-header werkt ook nog (voor scripts); er komt geen inlogpopup meer.
         auth = request.authorization
-        if not auth or auth.password != password:
-            return Response(
-                "Inloggen vereist", status=401,
-                headers={"WWW-Authenticate": 'Basic realm="VMT nieuws"'},
-            )
-        return None
+        if auth and auth.username == "redactie" and hmac.compare_digest(auth.password or "", password):
+            return None
+        return redirect(url_for("login", naar=request.full_path if request.query_string else request.path))
+
+    def veilig_naar(doel):
+        """Alleen interne paden toestaan als doel na inloggen."""
+        if not doel or not doel.startswith("/") or doel.startswith("//"):
+            return url_for("news")
+        parts = urlsplit(doel)
+        return doel if not parts.scheme and not parts.netloc else url_for("news")
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        fout = None
+        naar = request.values.get("naar", "")
+        if request.method == "POST":
+            gebruiker = request.form.get("gebruiker", "").strip()
+            wachtwoord = request.form.get("wachtwoord", "")
+            if password and hmac.compare_digest(gebruiker, "redactie") and hmac.compare_digest(wachtwoord, password):
+                session.clear()
+                session.permanent = True
+                session["ingelogd"] = True
+                return redirect(veilig_naar(naar))
+            fout = "Gebruikersnaam of wachtwoord klopt niet."
+        body = render_template_string("""
+<div class="login">
+  <h2>Inloggen</h2>
+  {% if fout %}<div class="fout">{{ fout }}</div>{% endif %}
+  <form method="post" class="stack">
+    <input type="hidden" name="naar" value="{{ naar }}">
+    <label>Gebruikersnaam</label><input type="text" name="gebruiker" value="redactie" autocomplete="username" required>
+    <label>Wachtwoord</label><input type="password" name="wachtwoord" autocomplete="current-password" required autofocus>
+    <button class="btn" type="submit">Inloggen</button>
+  </form>
+</div>""", fout=fout, naar=naar)
+        return _render("Inloggen", body)
+
+    @app.route("/uitloggen")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
 
     def db():
         if "conn" not in g:
@@ -328,8 +372,10 @@ def create_app(db_path=None):
         if os.path.exists(path):
             with open(path, "rb") as handle:
                 return Response(handle.read(), mimetype="image/x-icon")
-        blank = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
-        return Response(blank, mimetype="image/gif")
+        # Standaard voor bronnen zonder eigen icoon: een gekleurd balletje.
+        bolletje = ('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">'
+                    '<circle cx="8" cy="8" r="6" fill="#e6007e"/></svg>')
+        return Response(bolletje, mimetype="image/svg+xml")
 
     @app.route("/bronnen")
     def sources():

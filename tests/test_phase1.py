@@ -148,7 +148,27 @@ def test_reactivate_resets_counter_and_reads_back(db):
 
 def test_pages_require_login(db):
     client = create_app(db).test_client()
-    assert client.get("/").status_code == 401
+    response = client.get("/")
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
+def test_login_en_uitloggen(db):
+    client = create_app(db).test_client()
+    assert client.post("/login", data={"gebruiker": "redactie", "wachtwoord": "fout"}).status_code == 200
+    assert client.get("/").status_code == 302
+    ok = client.post("/login", data={"gebruiker": "redactie", "wachtwoord": "geheim", "naar": "/bronnen"})
+    assert ok.status_code == 302 and ok.headers["Location"].endswith("/bronnen")
+    page = client.get("/", headers={}).get_data(as_text=True)
+    assert "Uitloggen" in page
+    client.get("/uitloggen")
+    assert client.get("/").status_code == 302
+
+
+def test_favicon_zonder_icoon_is_bolletje(db):
+    client = create_app(db).test_client()
+    response = client.get("/favicon/999", headers=AUTH)
+    assert response.mimetype == "image/svg+xml"
 
 
 # ---------- veiligheid ----------
