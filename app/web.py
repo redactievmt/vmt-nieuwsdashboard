@@ -54,12 +54,14 @@ header strong{font-weight:600;font-size:16px}
 .logo-box img{display:block}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
 main{max-width:1400px;margin:0 auto;padding:20px}
-.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:start}
 .column h3{font-size:16px;text-transform:uppercase;letter-spacing:.04em;color:#e6007e;margin:22px 0 4px}
 .muted{color:#888;font-size:14px}
 @media (max-width:900px){.columns{grid-template-columns:1fr}}
 h2{margin:28px 0 8px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#1f1a5c}
 .bar.chips{gap:2px;margin:3px 0}
+.zoekbalk{display:flex;gap:6px;width:300px;margin:0 6px 0 0}
+.zoekbalk input{flex:1;min-width:0}
 .chips a{display:inline-block;margin:0;padding:2px 8px;border-radius:12px;background:#fff;color:#1f1a5c;text-decoration:none;font-size:12px;border:1px solid #efc3d8}
 .chips a:hover{border-color:#e6007e}
 .chips a.on{background:#1f1a5c;color:#fff;border-color:#1f1a5c}
@@ -102,7 +104,8 @@ def _local_midnight_utc(now):
 
 
 # Kolommen op de nieuwspagina, in volgorde. De sleutel is de groep van de bron.
-COLUMNS = [("nl", "Nederlandse bronnen"), ("buitenland", "Buitenlandse bronnen"), ("eigen", "Eigen titels")]
+COLUMNS = [("nl", "Media Nederland"), ("buitenland", "Media Buitenland"),
+           ("organisaties", "Organisaties en Bedrijven"), ("eigen", "VMN Titels")]
 
 
 def _group_rows(rows, today):
@@ -278,17 +281,17 @@ def create_app(db_path=None):
         pager = [{"n": n, "href": link(pagina=n), "on": n == page} for n in range(1, pages + 1)] if pages > 1 else []
 
         body = """
-<div class="bar">
-  <form method="get" style="display:flex;gap:8px;flex:1">
+<div class="bar chips">
+  <form method="get" class="zoekbalk">
     <input type="hidden" name="categorie" value="{{ category }}">
     <input type="hidden" name="periode" value="{{ period }}">
     <input type="hidden" name="leads" value="{{ '1' if show_leads else '0' }}">
-    <input type="search" name="q" value="{{ text }}" placeholder="Zoek in titels en samenvattingen" style="flex:1">
+    <input type="search" name="q" value="{{ text }}" placeholder="Zoek in titels en samenvattingen">
     <button class="btn" type="submit">Zoek</button>
   </form>
-  <a href="{{ leads_href }}">{{ 'Verberg samenvattingen' if show_leads else 'Toon samenvattingen' }}</a>
+  {% for p in periods %}<a class="{{ 'on' if p.on }}" href="{{ p.href }}">{{ p.label }}</a>{% endfor %}
+  <a class="{{ 'on' if not show_leads }}" href="{{ leads_href }}">{{ 'Verberg samenvattingen' if show_leads else 'Toon samenvattingen' }}</a>
 </div>
-<div class="bar chips">{% for p in periods %}<a class="{{ 'on' if p.on }}" href="{{ p.href }}">{{ p.label }}</a>{% endfor %}</div>
 <div class="bar chips">{% for c in chips %}<a class="{{ 'on' if c.on }}" href="{{ c.href }}">{{ c.label }} ({{ c.n }})</a>{% endfor %}</div>
 <div class="bar chips">{% for t in topic_chips %}<a class="{{ 'on' if t.on }}" href="{{ t.href }}">{{ t.label }}</a>{% endfor %}</div>
 {% if not total_items %}<p>Geen artikelen gevonden voor deze filters.</p>{% endif %}

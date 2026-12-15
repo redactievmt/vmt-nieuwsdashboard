@@ -52,25 +52,29 @@ def test_default_group_is_nederlands():
     assert not errors and data["groep"] == "nl"
 
 
-def test_news_page_shows_three_columns_with_their_items(app_and_db):
+def test_news_page_shows_four_columns_with_their_items(app_and_db):
     app, path = app_and_db
     conn = connect(path)
     nl = _source(conn, "Nederlands", "nl")
     buiten = _source(conn, "Buiten", "buitenland")
+    org = _source(conn, "Organisatie", "organisaties")
     eigen = _source(conn, "Eigen", "eigen")
     _item(conn, nl, "Artikel NL")
     _item(conn, buiten, "Artikel BU")
+    _item(conn, org, "Artikel OR")
     _item(conn, eigen, "Artikel EI")
     conn.close()
 
     response = app.test_client().get("/?breed=1", headers=AUTH)
     html = response.get_data(as_text=True)
     assert response.status_code == 200
-    assert html.count('class="column"') == 3
-    assert html.index("Nederlandse bronnen") < html.index("Buitenlandse bronnen") < html.index("Eigen titels")
-    assert html.index("Artikel NL") < html.index("Buitenlandse bronnen")
-    assert html.index("Artikel BU") > html.index("Buitenlandse bronnen")
-    assert html.index("Artikel EI") > html.index("Eigen titels")
+    assert html.count('class="column"') == 4
+    kop = ["Media Nederland", "Media Buitenland", "Organisaties en Bedrijven", "VMN Titels"]
+    assert html.index(kop[0]) < html.index(kop[1]) < html.index(kop[2]) < html.index(kop[3])
+    assert html.index("Artikel NL") < html.index(kop[1])
+    assert html.index(kop[1]) < html.index("Artikel BU") < html.index(kop[2])
+    assert html.index(kop[2]) < html.index("Artikel OR") < html.index(kop[3])
+    assert html.index("Artikel EI") > html.index(kop[3])
 
 
 def test_old_database_gets_groep_column(tmp_path):

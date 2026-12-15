@@ -12,7 +12,8 @@ FREQUENCIES = {
     1440: "dagelijks",
 }
 FOOD_FILTERS = {"streng": "Streng (alleen voedsel)", "soepel": "Soepel (ook voedselketen)", "uit": "Uit (alles)"}
-GROUPS = {"nl": "Nederlands", "buitenland": "Buitenlands", "eigen": "Eigen titels"}
+GROUPS = {"nl": "Media Nederland", "buitenland": "Media Buitenland",
+          "organisaties": "Organisaties en Bedrijven", "eigen": "VMN Titels"}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
