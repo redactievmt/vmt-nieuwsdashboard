@@ -12,7 +12,7 @@ from flask import Flask, Response, abort, flash, g, redirect, render_template_st
 
 from . import sources as src
 from .db import connect, init_db, iso, utcnow
-from .topics import TOPICS, food_pass, matches as topic_matches
+from .topics import COLUMNS, KOP, LOGO_TEKST, TOPICS, food_pass, matches as topic_matches
 from .worker import TZ
 
 PAGE_SIZE = 50
@@ -88,7 +88,7 @@ form.stack label{display:block;margin:10px 0 2px;font-size:14px}
 form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
 </style></head>
 <body>
-<header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename='vmt-logo.png') }}" alt="VMT" height="22"></span>{% else %}<span class="logo">VMT</span>{% endif %}<strong>Nieuwsdashboard</strong>
+<header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename='vmt-logo.png') }}" alt="{{ logo_tekst }}" height="22"></span>{% else %}<span class="logo">{{ logo_tekst }}</span>{% endif %}<strong>{{ kop }}</strong>
 <a href="{{ url_for('news') }}">Nieuws</a>
 <a href="{{ url_for('sources') }}">Bronnen</a><a href="{{ url_for('logout') }}">Uitloggen</a></header>
 <main>
@@ -108,8 +108,6 @@ def _local_midnight_utc(now):
 
 
 # Kolommen op de nieuwspagina, in volgorde. De sleutel is de groep van de bron.
-COLUMNS = [("nl", "Media Nederland"), ("buitenland", "Media Buitenland"),
-           ("organisaties", "Organisaties en Bedrijven"), ("eigen", "VMN Titels")]
 
 
 def _group_rows(rows, today):
@@ -146,6 +144,8 @@ def create_app(db_path=None):
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path
     app.jinja_env.globals["has_logo"] = os.path.exists(LOGO_PATH)
+    app.jinja_env.globals["kop"] = KOP
+    app.jinja_env.globals["logo_tekst"] = LOGO_TEKST
     password = os.environ.get("NIEUWS_PASSWORD")
     # Sessiesleutel: eigen NIEUWS_SECRET, anders afgeleid van het wachtwoord (nooit een vaste standaard).
     app.secret_key = os.environ.get("NIEUWS_SECRET") or hashlib.sha256(
