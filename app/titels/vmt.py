@@ -1,18 +1,7 @@
 """Configuratie van de VMT-titel: onderwerpen, voedselfilter, kolommen en huisstijl.
 
-Andere titels krijgen een eigen module naast deze, met dezelfde namen.
-
-Onderwerpfilters en voedselfilter voor het nieuwsdashboard.
-
-Elk onderwerp heeft een lijst aanverwante trefwoorden (Nederlands en Engels) als
-regex, hoofdletterongevoelig. Een artikel krijgt een onderwerp als de titel of de
-samenvatting een van die woorden bevat. Woordgrenzen voorkomen losse treffers,
-zoals 'wet' in 'wetenschap'.
-
-Het voedselfilter (FOOD_PATTERN) is een poort: alleen artikelen met een term die
-specifiek voor voedsel of de voedselsector is, komen op het dashboard, tenzij de
-redactie 'ook algemeen' kiest. Algemene woorden als 'markt' of 'water' staan er
-bewust niet in.
+Andere titels krijgen een eigen module in deze map met dezelfde namen. Hier staat
+alleen data; de filterfuncties staan in app/topics.py.
 """
 
 import re
@@ -20,6 +9,7 @@ import re
 # Huisstijl en kolommen van deze titel.
 KOP = "Nieuwsdashboard"
 LOGO_TEKST = "VMT"
+LOGO_BESTAND = "vmt-logo.png"
 GROUPS = {"nl": "Media Nederland", "buitenland": "Media Buitenland",
           "organisaties": "Organisaties en Bedrijven", "eigen": "VMN Titels"}
 COLUMNS = [("nl", "Media Nederland"), ("buitenland", "Media Buitenland"),
@@ -65,19 +55,6 @@ FOOD_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-PATTERNS = {slug: re.compile(pattern, re.IGNORECASE) for slug, _label, pattern in TOPICS}
-
-
-def matches(slug, *texts):
-    pattern = PATTERNS.get(slug)
-    if pattern is None:
-        return False
-    return any(text and pattern.search(text) for text in texts)
-
-
-
-
-# Voedselmerken en -fabrikanten (géén supermarktketens of brancheorganisaties).
 BRAND_PATTERN = re.compile(
     r"\b(unilever|nestl[eé]|heineken|coca-?\s?cola|pepsi\w*|frieslandcampina|friesland campina|campina|"
     r"danone|mondel[eē]z|ferrero|kellogg'?s|lamb weston|vion|cosun|bonduelle|barry callebaut|arla|"
@@ -99,24 +76,5 @@ SOFT_PATTERN = re.compile(
     r"food logistics|voedsellogistiek|levensmiddelenlogistiek|houdbaarheid\w*)\b",
     re.IGNORECASE,
 )
-
-
-def is_food(*texts):
-    return any(text and (FOOD_PATTERN.search(text) or BRAND_PATTERN.search(text)) for text in texts)
-
-
-def food_pass(mode, *texts):
-    """Mag een artikel van een bron met dit voedselfilter op het dashboard?
-
-    uit: altijd; streng: alleen voedselartikelen; soepel: ook voedselketen-artikelen.
-    """
-    if mode == "uit":
-        return True
-    if is_food(*texts):
-        return True
-    if mode == "soepel":
-        return any(text and SOFT_PATTERN.search(text) for text in texts)
-    return False
-
 
 VOEDSELFILTERS = {"streng": "Streng (alleen voedsel)", "soepel": "Soepel (ook voedselketen)", "uit": "Uit (alles)"}
