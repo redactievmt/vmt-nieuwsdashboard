@@ -9,9 +9,12 @@ def test_bakkerswereld_heeft_eigen_naam_en_filters():
     cfg = TITELS["bakkerswereld"]
     assert cfg.KOP == "Bakkerswereld"
     assert len(cfg.COLUMNS) == 4
-    assert len(cfg.TOPICS) == 13
+    assert len(cfg.TOPICS) == 17
+    assert cfg.FILTER_LABEL == "Bakkersfilter"
     assert food_pass_voor(cfg, "streng", "Nieuwe croissant met boter")
+    assert food_pass_voor(cfg, "streng", "Suikerprijs stijgt, brood wordt duurder")
     assert not food_pass_voor(cfg, "streng", "Vleesverwerkers investeren")
+    assert not food_pass_voor(cfg, "streng", "Chocolade-reep lanceert nieuwe smaak")
 
 
 def test_onderwerpen_per_titel_zijn_los_van_elkaar():

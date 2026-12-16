@@ -78,3 +78,6 @@ SOFT_PATTERN = re.compile(
 )
 
 VOEDSELFILTERS = {"streng": "Streng (alleen voedsel)", "soepel": "Soepel (ook voedselketen)", "uit": "Uit (alles)"}
+# Naam en keuzes van het filter zoals ze in het bronnenformulier staan.
+FILTER_LABEL = "Voedselfilter"
+FILTER_OPTIES = VOEDSELFILTERS

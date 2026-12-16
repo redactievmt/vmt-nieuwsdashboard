@@ -89,7 +89,7 @@ form.stack label{display:block;margin:10px 0 2px;font-size:14px}
 form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
 </style></head>
 <body>
-<header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename=logo_bestand) }}" alt="{{ logo_tekst }}" height="22"></span>{% else %}<span class="logo">{{ logo_tekst }}</span>{% endif %}<strong>{{ kop }}</strong>
+<header><span class="logo-box"><img src="{{ url_for('static', filename='vmn-logo.png') }}" alt="VMN media" height="22"></span><strong>{{ kop }}</strong>
 <select class="titelkeuze" aria-label="Titel" onchange="location.href='/titel/' + this.value">{% for t in titel_tabs %}<option value="{{ t.naam }}" {{ 'selected' if t.on }}>{{ t.label }}</option>{% endfor %}</select>
 <a href="{{ url_for('news') }}">Nieuws</a>
 <a href="{{ url_for('sources') }}">Bronnen</a><a href="{{ url_for('logout') }}">Uitloggen</a></header>
@@ -152,10 +152,8 @@ def create_app(db_path=None):
         cfg = TITELS[titel]
         return {
             "kop": cfg.KOP,
-            "logo_tekst": cfg.LOGO_TEKST,
-            "logo_bestand": cfg.LOGO_BESTAND,
-            "has_logo": os.path.exists(os.path.join(STATIC_DIR, cfg.LOGO_BESTAND)),
             "titel_tabs": [{"naam": naam, "label": c.LOGO_TEKST, "on": naam == titel} for naam, c in TITELS.items()],
+            "filter_label": cfg.FILTER_LABEL,
         }
 
     @app.before_request
@@ -461,7 +459,7 @@ def create_app(db_path=None):
   <label>Categorie</label><input type="text" name="category" list="cats" value="{{ v.category or 'Overig' }}">
   <label>Groep (bepaalt de kolom op het nieuwsoverzicht)</label>
   <select name="groep">{% for key, label in groepen.items() %}<option value="{{ key }}" {{ 'selected' if (v.groep or 'nl') == key }}>{{ label }}</option>{% endfor %}</select>
-  <label>Voedselfilter (welke artikelen van deze bron op het dashboard komen)</label>
+  <label>{{ filter_label }} (welke artikelen van deze bron op het dashboard komen)</label>
   <select name="voedselfilter">{% for key, label in voedselfilters.items() %}<option value="{{ key }}" {{ 'selected' if (v.voedselfilter or 'streng') == key }}>{{ label }}</option>{% endfor %}</select>
   <datalist id="cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
   <label>Controle</label>
@@ -476,7 +474,7 @@ def create_app(db_path=None):
   <p><button class="btn" type="submit">Opslaan</button> <a href="{{ url_for('sources') }}">annuleren</a></p>
 </form>
 """
-        return _render(title, body, v=values, errors=errors, categories=categories, groepen=src.GROUPS, voedselfilters=src.FOOD_FILTERS,
+        return _render(title, body, v=values, errors=errors, categories=categories, groepen=src.GROUPS, voedselfilters=TITELS[g.titel].FILTER_OPTIES,
                        freq=src.FREQUENCIES)
 
     @app.route("/bronnen/nieuw", methods=["GET", "POST"])

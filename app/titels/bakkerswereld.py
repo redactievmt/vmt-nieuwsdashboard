@@ -1,42 +1,63 @@
 """Configuratie van de Bakkerswereld-titel.
 
-Groepen en kolommen zijn gelijk aan VMT. Onderwerpen en voedselfilter zijn toegesneden
-op de bakkerijsector. Het logo ontbreekt nog; zonder logo staat de naam in de koptekst.
+Groepen en kolommen zijn gelijk aan VMT. Onderwerpknoppen zijn de vaste zes plus de
+meest gebruikte tags uit het Bakkerswereld-CMS. Het bakkersfilter is een eigen, smallere
+selectie dan het voedselfilter van VMT. Het logo ontbreekt nog; zonder logo staat de naam in de koptekst.
 """
 
 import re
 
-from .vmt import BRAND_PATTERN, COLUMNS, GROUPS, SOFT_PATTERN, VOEDSELFILTERS  # noqa: F401
+from .vmt import COLUMNS, GROUPS  # noqa: F401
 
 # Huisstijl en kolommen.
 KOP = "Bakkerswereld"
 LOGO_TEKST = "Bakkerswereld"
 LOGO_BESTAND = "bakkerswereld-logo.png"
 
-# Bakkerij-termen: alleen artikelen met een van deze woorden in de titel (of samenvatting)
-# gelden als bakkerijnieuws, tenzij de redactie 'ook algemeen' aanzet.
+# Bakkersfilter: alleen artikelen die over de bakkerij gaan (bakker, brood, graan, suiker
+# en aanverwante grondstoffen en producten) komen op het dashboard bij de instelling Streng.
+FILTER_LABEL = "Bakkersfilter"
+FILTER_OPTIES = {
+    "streng": "Streng (alleen bakkerij)",
+    "soepel": "Soepel (ook grondstoffen en leveranciers)",
+    "uit": "Uit (alles)",
+}
+
 FOOD_PATTERN = re.compile(
-    r"\b(bakker\w*|bakkerij\w*|bakery|bakeries|brood\w*|bread\w*|gebak\w*|pastry|pastries|"
-    r"banket\w*|koek\w*|biscuit\w*|cookies?|cakes?|taart\w*|croissant\w*|deeg\w*|dough\w*|"
-    r"meel\w*|flour\w*|bloem\w*|graan\w*|grain\w*|tarwe\w*|wheat\w*|gist\w*|yeast\w*|"
-    r"zuurdesem\w*|sourdough\w*|glutenvrij\w*|gluten-free|ambacht\w*|"
-    r"suiker\w*|sugar\w*|boter\w*|butter\w*|ingrediënt\w*|ingredient\w*|"
-    r"vulling\w*|filling\w*|snack\w*|patisserie\w*|chocolad\w*|chocolate\w*)\b",
+    r"\b(bakker\w*|bakkerij\w*|bakkersvak\w*|broodverkoop|brood\w*|bread\w*|graan\w*|grain\w*|"
+    r"suiker\w*|sugar\w*|meel\w*|flour\w*|bloem\w*|tarwe\w*|wheat\w*|rogge\w*|spelt\w*|"
+    r"gist\w*|yeast\w*|deeg\w*|dough\w*|zuurdesem\w*|sourdough\w*|banket\w*|gebak\w*|koek\w*|"
+    r"taart\w*|croissant\w*|patisserie\w*|pastry|pastries)\b",
     re.IGNORECASE,
 )
 
+# Bakkersfilter kent geen merkenlijst: alleen de bakkerijtermen tellen.
+BRAND_PATTERN = re.compile(r"(?!x)x")
+
+# Soepel laat ook artikelen over grondstoffen en leveranciers door.
+SOFT_PATTERN = re.compile(
+    r"\b(grondstof\w*|ingrediënt\w*|ingredient\w*|leverancier\w*|suppliers?|raw materials?)\b",
+    re.IGNORECASE,
+)
+
+# Onderwerpknoppen: de zes vaste knoppen en de meest gebruikte CMS-tags (zonder redactionele
+# labels als uitgelicht, Marktberichten en dossier).
 TOPICS = [
-    ("bakkerij", "Bakkerij", r"\b(bakker\w*|bakery|bakeries|bakkerij\w*|ambachtelijke? bakker\w*|banketbakker\w*|broodbakker\w*|artisan bak\w*|bakkersvak\w*)\b"),
-    ("grondstoffen", "Grondstoffen", r"\b(meel\w*|flour\w*|bloem\w*|graan\w*|grain\w*|tarwe\w*|wheat\w*|rogge\w*|rye|gist\w*|yeast\w*|zuurdesem\w*|sourdough\w*|suiker\w*|sugar\w*|boter\w*|butter\w*|eieren\w*|eggs?|grondstof\w*|raw materials?|ingrediënt\w*|ingredient\w*)\b"),
-    ("voedselveiligheid", "Voedselveiligheid", r"\b(voedselveiligheid\w*|food ?safety|contaminat\w*|besmet\w*|listeria\w*|salmonella\w*|schimmel\w*|mold\w*|mould\w*|allergen\w*|allergy|allergie\w*|hygi[eë]n\w*|recall\w*|terugroep\w*)\b"),
-    ("kwaliteit", "Kwaliteit", r"\b(kwaliteit\w*|quality|haccp|brcgs|ifs|keurmerk\w*|certific\w*|certificaat|audit\w*)\b"),
-    ("wetgeving", "Wetgeving", r"\b(wetgeving\w*|wetten?|regelgeving\w*|verordening\w*|richtlijn\w*|legislation|regulations?|regulatory|eu-regel\w*|etiket\w*|labels?|labell\w*|claims?|warenwet)\b"),
-    ("handhaving", "Handhaving", r"\b(handhav\w*|enforcement|toezicht\w*|inspectie\w*|inspection\w*|nvwa|favv|boete\w*|fines?)\b"),
-    ("product", "Product", r"\b(producten|product\w*|assortiment\w*|assortment\w*|recept\w*|recipe\w*|lancering\w*|launch\w*|houdbaarheid\w*|shelf life|verkoop\w*|sales)\b"),
-    ("innovatie", "Innovatie", r"\b(innovati\w*|innoveer\w*|startups?|automatisering|automation|robot\w*|digitalisering|digital\w*|kunstmatige intelligentie|artificial intelligence)\b"),
-    ("verpakken", "Verpakken", r"\b(verpak\w*|packag\w*|plastic\w*|karton\w*|cardboard|folie\w*|film\w*|recycl\w*)\b"),
-    ("duurzaamheid", "Duurzaamheid", r"\b(duurzaam\w*|sustainab\w*|klimaat\w*|climate\w*|energie\w*|energy|voedselverspilling\w*|food waste|verspilling\w*|circulair\w*|circular\w*)\b"),
-    ("inkoop", "Inkoop", r"\b(inkoop\w*|procurement|purchas\w*|leverancier\w*|suppliers?|prijs\w*|prices?|grondstofprijs\w*)\b"),
-    ("economie", "Economie", r"\b(economi\w*|economic\w*|omzet\w*|winst\w*|profit\w*|faillissement\w*|bankruptcy|overname\w*|acquisition\w*|fusie\w*|merger\w*|groei\w*|growth|overname\w*)\b"),
-    ("personalia", "Personalia en bedrijven", r"\b(benoem\w*|nieuwe directeur\w*|nieuwe eigenaar\w*|appointed|appoint\w*|opent|opening\w*|nieuwe vestiging\w*|overgenomen|takeover)\b"),
+    ("ondernemen", "Ondernemen", r"\b(ondernem\w*|bedrijfsvoering|bedrijfsovername|overname\w*|overnemen|faillissement\w*|opvolg\w*|omzet\w*|winst\w*|groei\w*)\b"),
+    ("assortiment", "Assortiment", r"\b(assortiment\w*|assortment\w*|producten?|products?|nieuwe producten|lancering\w*|launch\w*|recept\w*|recipe\w*)\b"),
+    ("winkel", "Winkel", r"\b(winkel\w*|winkels|supermarkt\w*|supermarket\w*|retail\w*|detailhandel\w*|filiaal|filialen|shop\w*)\b"),
+    ("bakkerij", "Bakkerij", r"\b(bakker\w*|bakkerij\w*|bakery|bakeries|ambacht\w*|ambachtelijke? bakker\w*)\b"),
+    ("grondstoffen", "Grondstoffen", r"\b(grondstof\w*|raw materials?|ingrediënt\w*|ingredient\w*|meel\w*|flour\w*|bloem\w*|graan\w*|grain\w*|tarwe\w*|wheat\w*|suiker\w*|sugar\w*|boter\w*|butter\w*|zuivel\w*|dairy)\b"),
+    ("duurzaamheid", "Duurzaamheid", r"\b(duurzaam\w*|sustainab\w*|klimaat\w*|climate\w*|energie\w*|energy|voedselverspilling\w*|food waste|circulair\w*|circular\w*)\b"),
+    ("strategie", "Strategie", r"\b(strategie\w*|strategy|strategisch\w*|strategic\w*)\b"),
+    ("brood", "Brood", r"\b(brood\w*|bread\w*|broodjes?|stokbrood\w*|desem\w*|zuurdesem\w*|sourdough\w*)\b"),
+    ("banket", "Banket", r"\b(banket\w*|gebak\w*|taart\w*|koek\w*|croissant\w*|patisserie\w*|pastry|pastries)\b"),
+    ("personeel", "Personeel", r"\b(personeel\w*|personnel|arbeidsmarkt\w*|werknemer\w*|medewerker\w*|personeelstekort\w*|cao\w*|vakmensen)\b"),
+    ("nbc", "NBC", r"\bNBC\b"),
+    ("vakwedstrijden", "Vakwedstrijden", r"\b(vakwedstrijd\w*|bakkersvak\w*|wedstrijd\w*|competition\w*|kampioen\w*|award\w*)\b"),
+    ("consumententrends", "Consumententrends", r"\b(consument\w*|consumer\w*|trend\w*)\b"),
+    ("chocolade", "Chocolade", r"\b(chocola\w*|chocolate\w*|cacao\w*)\b"),
+    ("opleidingen", "Opleidingen", r"\b(opleiding\w*|cursus\w*|leerling\w*|leerbedrijf\w*|mbo\w*|studie\w*|training\w*|education)\b"),
+    ("vaktechniek", "Vaktechniek", r"\b(vaktechniek\w*|bakkerijtechniek\w*|techniek\w*|apparatuur\w*|ovens?|machines?|machinery)\b"),
+    ("innovatie", "Innovatie", r"\b(innovati\w*|innovation\w*|digitalisering\w*|digitalization|automatisering\w*|automation|kunstmatige intelligentie|artificial intelligence)\b"),
 ]
