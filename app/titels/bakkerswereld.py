@@ -34,9 +34,9 @@ FOOD_PATTERN = re.compile(
 # Bakkersfilter kent geen merkenlijst: alleen de bakkerijtermen tellen.
 BRAND_PATTERN = re.compile(r"(?!x)x")
 
-# Soepel laat ook artikelen over grondstoffen en leveranciers door.
+# Soepel laat ook artikelen over bakkerijgrondstoffen door, niet over grondstoffen in het algemeen.
 SOFT_PATTERN = re.compile(
-    r"\b(grondstof\w*|ingrediënt\w*|ingredient\w*|leverancier\w*|suppliers?|raw materials?)\b",
+    r"\b(bakkerijgrondstof\w*|bakkersgrondstof\w*|bakkerij-?leverancier\w*|bakkersleverancier\w*|bakery ingredients?)\b",
     re.IGNORECASE,
 )
 

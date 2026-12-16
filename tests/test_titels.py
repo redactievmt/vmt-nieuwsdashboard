@@ -15,6 +15,8 @@ def test_bakkerswereld_heeft_eigen_naam_en_filters():
     assert food_pass_voor(cfg, "streng", "Suikerprijs stijgt, brood wordt duurder")
     assert not food_pass_voor(cfg, "streng", "Vleesverwerkers investeren")
     assert not food_pass_voor(cfg, "streng", "Chocolade-reep lanceert nieuwe smaak")
+    assert not food_pass_voor(cfg, "soepel", "Overvloed aan Chinese producten en grondstoffen")
+    assert food_pass_voor(cfg, "soepel", "Sonneveld Bakkerijgrondstoffen opent vestiging")
 
 
 def test_onderwerpen_per_titel_zijn_los_van_elkaar():
@@ -112,3 +114,18 @@ def test_titelkeuze_is_een_rolmenu(tmp_path, monkeypatch):
     page = app.test_client().get("/", headers=auth).get_data(as_text=True)
     assert '<select class="titelkeuze"' in page
     assert 'value="bakkerswereld"' in page
+
+
+def test_gekopieerde_bron_krijgt_bakkersfilter_streng(tmp_path, monkeypatch):
+    from app.db import connect
+    app, path, auth = _app_met_titels(tmp_path, monkeypatch)
+    client = app.test_client()
+    client.post("/bronnen/nieuw", data={"name": "NOS", "page_url": "https://nos.example", "feed_url": "https://nos.example/rss",
+                                        "category": "Nieuws", "groep": "nl", "voedselfilter": "uit",
+                                        "frequency_minutes": "60", "active": "on"}, headers=auth)
+    client.get("/titel/bakkerswereld", headers=auth)
+    client.post("/bronnen/kopieer", data={"van": "vmt", "groep": ["nl"]}, headers=auth)
+    conn = connect(path)
+    rij = conn.execute("SELECT voedselfilter FROM bron_titels WHERE titel = 'bakkerswereld'").fetchone()
+    assert rij["voedselfilter"] == "streng"
+    conn.close()

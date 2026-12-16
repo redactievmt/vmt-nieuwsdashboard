@@ -548,7 +548,8 @@ def create_app(db_path=None):
             [van, *groepen, g.titel],
         ).fetchall()
         for row in bronnen:
-            src.koppel_bron(conn, row["id"], g.titel, dict(row))
+            # Het voedselfilter van de andere titel past hier niet; een gekopieerde bron krijgt het bakkersfilter Streng.
+            src.koppel_bron(conn, row["id"], g.titel, dict(row, voedselfilter="streng"))
         flash(f"{len(bronnen)} bronnen gekopieerd van {TITELS[van].LOGO_TEKST}.")
         return redirect(url_for("sources"))
 
