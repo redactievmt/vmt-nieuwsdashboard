@@ -25,7 +25,7 @@ def client(tmp_path, monkeypatch):
     path = str(tmp_path / "test.db")
     init_db(path)
     conn = connect(path)
-    sid = src.create_source(conn, {
+    sid, _ = src.create_source(conn, {
         "name": "Mix", "feed_url": "https://mix.example/feed", "page_url": "", "category": "Overig",
         "groep": "nl", "frequency_minutes": 60, "window_start": None, "window_end": None,
         "ignore_robots": 0, "active": 1,

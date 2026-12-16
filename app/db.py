@@ -37,6 +37,17 @@ CREATE TABLE IF NOT EXISTS sources (
     created_at TEXT NOT NULL
 );
 
+-- Welke titel een bron gebruikt, en met welke categorie, groep en voedselfilter.
+-- Een bron (feed) staat maar één keer in sources en wordt dus maar één keer opgehaald.
+CREATE TABLE IF NOT EXISTS bron_titels (
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    titel TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Overig',
+    groep TEXT NOT NULL DEFAULT 'nl',
+    voedselfilter TEXT NOT NULL DEFAULT 'streng',
+    PRIMARY KEY (source_id, titel)
+);
+
 CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -114,6 +125,13 @@ def init_db(path=None):
         conn.execute("ALTER TABLE sources ADD COLUMN voedselfilter TEXT NOT NULL DEFAULT 'streng'")
     if "titel" not in columns:
         conn.execute("ALTER TABLE sources ADD COLUMN titel TEXT NOT NULL DEFAULT 'vmt'")
+    # Eenmalig: bestaande bronnen krijgen hun titelkoppeling (daarna beheert de app die zelf).
+    if conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+        conn.execute(
+            "INSERT OR IGNORE INTO bron_titels (source_id, titel, category, groep, voedselfilter) "
+            "SELECT id, titel, category, groep, voedselfilter FROM sources"
+        )
+        conn.execute("PRAGMA user_version = 1")
     conn.commit()
     conn.close()
 

@@ -26,7 +26,7 @@ def _source(conn, name, groep):
         "category": "Overig", "groep": groep, "frequency_minutes": 60,
         "window_start": None, "window_end": None, "ignore_robots": 0, "active": 1,
     }
-    return src.create_source(conn, data)
+    return src.create_source(conn, data)[0]
 
 
 def _item(conn, source_id, title):

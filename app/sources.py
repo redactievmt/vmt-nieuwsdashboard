@@ -74,34 +74,65 @@ def parse_source_form(form):
     return data, errors
 
 
+def _sla_titel_op(conn, source_id, titel, data):
+    conn.execute(
+        """INSERT INTO bron_titels (source_id, titel, category, groep, voedselfilter)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(source_id, titel) DO UPDATE SET
+               category = excluded.category, groep = excluded.groep, voedselfilter = excluded.voedselfilter""",
+        (source_id, titel, data["category"], data.get("groep", "nl"), data.get("voedselfilter", "streng")),
+    )
+
+
+def find_by_feed(conn, feed_url):
+    return conn.execute("SELECT * FROM sources WHERE feed_url = ?", (feed_url,)).fetchone()
+
+
 def create_source(conn, data, now=None):
+    """Maakt een bron, of koppelt een bestaande feed aan de titel. Geeft (id, nieuw) terug."""
     now = now or utcnow()
+    titel = data.get("titel", "vmt")
+    bestaand = find_by_feed(conn, data["feed_url"])
+    if bestaand is not None:
+        # Een bestaande feed wordt niet overschreven; hij krijgt alleen een koppeling met deze titel.
+        if conn.execute("SELECT 1 FROM bron_titels WHERE source_id = ? AND titel = ?",
+                        (bestaand["id"], titel)).fetchone() is None:
+            _sla_titel_op(conn, bestaand["id"], titel, data)
+            conn.commit()
+        return bestaand["id"], False
     cur = conn.execute(
         """INSERT INTO sources (name, page_url, feed_url, category, titel, groep, voedselfilter, frequency_minutes,
                window_start, window_end, ignore_robots, active, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
         (
-            data["name"], data["page_url"], data["feed_url"], data["category"], data.get("titel", "vmt"),
-            data.get("groep", "nl"),
-            data.get("voedselfilter", "streng"), data["frequency_minutes"], data["window_start"], data["window_end"],
-            data["ignore_robots"], iso(now),
+            data["name"], data["page_url"], data["feed_url"], data["category"], titel,
+            data.get("groep", "nl"), data.get("voedselfilter", "streng"), data["frequency_minutes"],
+            data["window_start"], data["window_end"], data["ignore_robots"], iso(now),
         ),
     )
+    _sla_titel_op(conn, cur.lastrowid, titel, data)
     conn.commit()
-    return cur.lastrowid
+    return cur.lastrowid, True
 
 
-def update_source(conn, source_id, data):
+def update_source(conn, source_id, data, titel):
+    """Past de gedeelde gegevens van de bron aan, en de instellingen van deze titel."""
     conn.execute(
-        """UPDATE sources SET name=?, page_url=?, feed_url=?, category=?, groep=?, voedselfilter=?, frequency_minutes=?,
+        """UPDATE sources SET name=?, page_url=?, feed_url=?, frequency_minutes=?,
                window_start=?, window_end=?, ignore_robots=?, active=?
            WHERE id=?""",
         (
-            data["name"], data["page_url"], data["feed_url"], data["category"], data.get("groep", "nl"),
-            data.get("voedselfilter", "streng"), data["frequency_minutes"], data["window_start"], data["window_end"],
-            data["ignore_robots"], data["active"], source_id,
+            data["name"], data["page_url"], data["feed_url"], data["frequency_minutes"],
+            data["window_start"], data["window_end"], data["ignore_robots"], data["active"], source_id,
         ),
     )
+    _sla_titel_op(conn, source_id, titel, data)
+    conn.commit()
+
+
+def koppel_bron(conn, source_id, titel, bron_titel_gegevens):
+    """Koppelt een bestaande bron aan een titel, met de instellingen uit een andere titel."""
+    _sla_titel_op(conn, source_id, titel, bron_titel_gegevens)
     conn.commit()
 
 
@@ -111,10 +142,16 @@ def count_items(conn, source_id):
     ).fetchone()[0]
 
 
-def delete_source(conn, source_id):
-    """Verwijdert de bron met al zijn artikelen. Geeft het aantal artikelen terug."""
+def delete_source(conn, source_id, titel):
+    """Haalt de bron uit deze titel. Is de bron nergens meer in gebruik, dan verdwijnt de bron met zijn artikelen.
+    Geeft het aantal artikelen terug dat bij de bron hoort."""
     count = count_items(conn, source_id)
-    conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+    conn.execute("DELETE FROM bron_titels WHERE source_id = ? AND titel = ?", (source_id, titel))
+    nog_in_gebruik = conn.execute(
+        "SELECT 1 FROM bron_titels WHERE source_id = ? LIMIT 1", (source_id,)
+    ).fetchone()
+    if nog_in_gebruik is None:
+        conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
     conn.commit()
     return count
 

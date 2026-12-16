@@ -38,8 +38,11 @@ def test_titels_zien_elkaars_artikelen_niet(tmp_path, monkeypatch):
                                     ("Bakkerij-bron", "bakkerswereld", "Nieuwe croissant met boter", "nl")]:
         bron = conn.execute(
             "INSERT INTO sources (name, page_url, feed_url, category, titel, groep, voedselfilter, created_at) "
-            "VALUES (?, 'https://x.example', 'https://x.example/feed', 'Vakblad', ?, ?, 'uit', ?)",
-            (naam, titel, groep, iso(now))).lastrowid
+            "VALUES (?, 'https://x.example', ?, 'Vakblad', ?, ?, 'uit', ?)",
+            (naam, f"https://{titel}.example/feed", titel, groep, iso(now))).lastrowid
+        conn.execute(
+            "INSERT INTO bron_titels (source_id, titel, category, groep, voedselfilter) VALUES (?, ?, 'Vakblad', ?, 'uit')",
+            (bron, titel, groep))
         conn.execute(
             "INSERT INTO items (source_id, url, title, lead, found_at, sort_at, dedupe_key) "
             "VALUES (?, 'https://x.example/a', ?, '', ?, ?, ?)",
@@ -56,3 +59,53 @@ def test_titels_zien_elkaars_artikelen_niet(tmp_path, monkeypatch):
     bak = client.get("/", headers=auth).get_data(as_text=True)
     assert "croissant" in bak and "koffieverpakking" not in bak
     assert "Bakkerswereld" in bak
+
+
+def _app_met_titels(tmp_path, monkeypatch):
+    from app.db import init_db
+    from app.web import create_app
+    monkeypatch.setenv("NIEUWS_PASSWORD", "geheim")
+    path = str(tmp_path / "bronnen.db")
+    init_db(path)
+    import base64
+    auth = {"Authorization": "Basic " + base64.b64encode(b"redactie:geheim").decode()}
+    return create_app(path), path, auth
+
+
+def test_zelfde_feed_in_twee_titels_is_een_bron(tmp_path, monkeypatch):
+    from app import sources as src
+    from app.db import connect
+    app, path, auth = _app_met_titels(tmp_path, monkeypatch)
+    client = app.test_client()
+    data = {"name": "Telegraaf", "page_url": "https://telegraaf.example", "feed_url": "https://telegraaf.example/rss",
+            "category": "Nieuws", "groep": "nl", "voedselfilter": "uit", "frequency_minutes": "60", "active": "on"}
+    client.post("/bronnen/nieuw", data=data, headers=auth)                     # VMT (standaard)
+    client.get("/titel/bakkerswereld", headers=auth)
+    client.post("/bronnen/nieuw", data=data, headers=auth)                     # Bakkerswereld, zelfde feed
+    conn = connect(path)
+    assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM bron_titels").fetchone()[0] == 2
+    conn.close()
+
+
+def test_bronnen_kopieren_van_andere_titel(tmp_path, monkeypatch):
+    from app.db import connect
+    app, path, auth = _app_met_titels(tmp_path, monkeypatch)
+    client = app.test_client()
+    client.post("/bronnen/nieuw", data={"name": "EFSA", "page_url": "https://efsa.example",
+                                        "feed_url": "https://efsa.example/rss", "category": "Toezicht",
+                                        "groep": "buitenland", "frequency_minutes": "60", "active": "on"},
+                headers=auth)
+    client.get("/titel/bakkerswereld", headers=auth)
+    client.post("/bronnen/kopieer", data={"van": "vmt", "groep": ["buitenland"]}, headers=auth)
+    conn = connect(path)
+    titels = [r["titel"] for r in conn.execute("SELECT titel FROM bron_titels")]
+    assert sorted(titels) == ["bakkerswereld", "vmt"]
+    conn.close()
+
+
+def test_titelkeuze_is_een_rolmenu(tmp_path, monkeypatch):
+    app, _path, auth = _app_met_titels(tmp_path, monkeypatch)
+    page = app.test_client().get("/", headers=auth).get_data(as_text=True)
+    assert '<select class="titelkeuze"' in page
+    assert 'value="bakkerswereld"' in page

@@ -47,12 +47,14 @@ def db(tmp_path, monkeypatch):
 def _source(db, **overrides):
     data = {
         "name": "Voorbeeld", "page_url": "https://voorbeeld.example/nieuws",
-        "feed_url": FEED_URL, "category": "Competitor", "frequency_minutes": 60,
+        "category": "Competitor", "frequency_minutes": 60,
         "window_start": None, "window_end": None, "ignore_robots": 1, "active": 1,
     }
     data.update(overrides)
+    # Elke bron een eigen feed, anders zijn het dezelfde bron.
+    data.setdefault("feed_url", FEED_URL + "?bron=" + data["name"].lower().replace(" ", "-"))
     conn = connect(db)
-    source_id = src.create_source(conn, data)
+    source_id = src.create_source(conn, data)[0]
     conn.close()
     return source_id
 

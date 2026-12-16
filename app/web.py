@@ -57,7 +57,7 @@ header strong{font-weight:600;font-size:16px}
 .logo-box{background:#fff;border-radius:4px;padding:4px 8px;display:inline-flex;align-items:center}
 .logo-box img{display:block}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
-header a.actief{opacity:1;font-weight:700;text-decoration:underline}
+.titelkeuze{font-size:14px;padding:4px 6px;border-radius:4px;border:0}
 main{max-width:1400px;margin:0 auto;padding:20px}
 .columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:start}
 .column h3{font-size:16px;text-transform:uppercase;letter-spacing:.04em;color:#e6007e;margin:22px 0 4px}
@@ -90,8 +90,9 @@ form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
 </style></head>
 <body>
 <header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename=logo_bestand) }}" alt="{{ logo_tekst }}" height="22"></span>{% else %}<span class="logo">{{ logo_tekst }}</span>{% endif %}<strong>{{ kop }}</strong>
+<select class="titelkeuze" aria-label="Titel" onchange="location.href='/titel/' + this.value">{% for t in titel_tabs %}<option value="{{ t.naam }}" {{ 'selected' if t.on }}>{{ t.label }}</option>{% endfor %}</select>
 <a href="{{ url_for('news') }}">Nieuws</a>
-<a href="{{ url_for('sources') }}">Bronnen</a>{% for t in titel_tabs %}<a class="{{ 'actief' if t.on }}" href="{{ url_for('kies_titel', naam=t.naam) }}">{{ t.label }}</a>{% endfor %}<a href="{{ url_for('logout') }}">Uitloggen</a></header>
+<a href="{{ url_for('sources') }}">Bronnen</a><a href="{{ url_for('logout') }}">Uitloggen</a></header>
 <main>
 {% with messages = get_flashed_messages() %}{% for m in messages %}<div class="ok">{{ m }}</div>{% endfor %}{% endwith %}
 {{ body|safe }}
@@ -275,7 +276,7 @@ def create_app(db_path=None):
         else:
             cutoff = now - timedelta(days=30)
 
-        where = ["i.sort_at >= ?", "s.titel = ?", "NOT has_cjk(i.title)"]
+        where = ["i.sort_at >= ?", "bt.titel = ?", "NOT has_cjk(i.title)"]
         params = [iso(cutoff), g.titel]
         fts = _fts_query(text)
         if fts:
@@ -286,28 +287,29 @@ def create_app(db_path=None):
             where.append("(" + " OR ".join("topic_match(?, ?, i.title, COALESCE(i.lead, ''))" for _ in topics) + ")")
             params.extend(x for slug in topics for x in (g.titel, slug))
         if not breed:
-            where.append("food_match(s.titel, s.voedselfilter, i.title, COALESCE(i.lead, ''))")
+            where.append("food_match(bt.titel, bt.voedselfilter, i.title, COALESCE(i.lead, ''))")
         base_where = " AND ".join(where)
         base_params = list(params)
 
         conn = db()
         chip_rows = conn.execute(
-            f"""SELECT s.category AS cat, COUNT(*) AS n FROM items i
+            f"""SELECT bt.category AS cat, COUNT(*) AS n FROM items i
                 JOIN sources s ON s.id = i.source_id
-                WHERE {base_where} GROUP BY s.category ORDER BY n DESC, s.category""",
+                JOIN bron_titels bt ON bt.source_id = s.id
+                WHERE {base_where} GROUP BY bt.category ORDER BY n DESC, bt.category""",
             base_params,
         ).fetchall()
         total_all = sum(row["n"] for row in chip_rows)
 
         if category:
-            where.append("s.category = ?")
+            where.append("bt.category = ?")
             params.append(category)
         full_where = " AND ".join(where)
 
         col_totals = {}
         for key, _label in cfg.COLUMNS:
             col_totals[key] = conn.execute(
-                f"SELECT COUNT(*) FROM items i JOIN sources s ON s.id = i.source_id WHERE {full_where} AND s.groep = ?",
+                f"SELECT COUNT(*) FROM items i JOIN sources s ON s.id = i.source_id JOIN bron_titels bt ON bt.source_id = s.id WHERE {full_where} AND bt.groep = ?",
                 params + [key],
             ).fetchone()[0]
         pages = max(1, max(math.ceil(t / PAGE_SIZE) for t in col_totals.values()))
@@ -318,8 +320,8 @@ def create_app(db_path=None):
         for key, label in cfg.COLUMNS:
             rows = conn.execute(
                 f"""SELECT i.*, s.name AS source_name, s.id AS source_id
-                    FROM items i JOIN sources s ON s.id = i.source_id
-                    WHERE {full_where} AND s.groep = ?
+                    FROM items i JOIN sources s ON s.id = i.source_id JOIN bron_titels bt ON bt.source_id = s.id
+                    WHERE {full_where} AND bt.groep = ?
                     ORDER BY i.sort_at DESC, i.id DESC LIMIT ? OFFSET ?""",
                 params + [key, PAGE_SIZE, (page - 1) * PAGE_SIZE],
             ).fetchall()
@@ -405,8 +407,11 @@ def create_app(db_path=None):
     @app.route("/bronnen")
     def sources():
         rows = db().execute(
-            """SELECT s.*, (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id) AS items
-               FROM sources s WHERE s.titel = ? ORDER BY s.active DESC, s.category, s.name""",
+            """SELECT s.*, bt.category AS titel_categorie, bt.groep AS titel_groep,
+                      bt.voedselfilter AS titel_voedselfilter,
+                      (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id) AS items
+               FROM sources s JOIN bron_titels bt ON bt.source_id = s.id AND bt.titel = ?
+               ORDER BY s.active DESC, bt.category, s.name""",
             (g.titel,),
         ).fetchall()
         body = """
@@ -416,7 +421,7 @@ def create_app(db_path=None):
 {% for s in rows %}
 <tr>
   <td>{{ s.name }}<br><small>{{ s.feed_url }}</small></td>
-  <td>{{ s.category }}<br><small>{{ groepen[s.groep] }}</small></td>
+  <td>{{ s.titel_categorie }}<br><small>{{ groepen[s.titel_groep] }}</small></td>
   <td>{{ freq[s.frequency_minutes] }}{% if s.window_start %}<br><small>{{ s.window_start }}–{{ s.window_end }}</small>{% endif %}</td>
   <td>{% if s.active %}Actief{% if s.failure_count %}<br><small>{{ s.failure_count }} mislukt{{ 'e' if s.failure_count > 1 }}</small>{% endif %}
       {% if s.last_error %}<br><small>{{ s.last_error }}</small>{% endif %}
@@ -430,12 +435,22 @@ def create_app(db_path=None):
 </tr>
 {% else %}<tr><td colspan="6">Nog geen bronnen.</td></tr>{% endfor %}
 </table>
+<h2>Bronnen kopiëren van een andere titel</h2>
+<form method="post" action="{{ url_for('source_copy') }}" class="stack">
+  <label>Van titel</label>
+  <select name="van">{% for t in andere_titels %}<option value="{{ t.naam }}">{{ t.label }}</option>{% endfor %}</select>
+  <label>Groepen</label>
+  {% for key, label in groepen.items() %}<label><input type="checkbox" name="groep" value="{{ key }}"> {{ label }}</label>{% endfor %}
+  <button class="btn" type="submit">Kopiëren naar deze titel</button>
+</form>
 """
-        return _render("Bronnen", body, rows=rows, freq=src.FREQUENCIES, groepen=src.GROUPS)
+        andere_titels = [{"naam": naam, "label": c.LOGO_TEKST} for naam, c in TITELS.items() if naam != g.titel]
+        return _render("Bronnen", body, rows=rows, freq=src.FREQUENCIES, groepen=src.GROUPS,
+                       andere_titels=andere_titels)
 
     def _form_page(title, values, errors, source_id=None):
         categories = [r["category"] for r in db().execute(
-            "SELECT DISTINCT category FROM sources WHERE titel = ? ORDER BY category", (g.titel,))]
+            "SELECT DISTINCT category FROM bron_titels WHERE titel = ? ORDER BY category", (g.titel,))]
         body = """
 <h2>{{ title }}</h2>
 {% for e in errors %}<div class="error">{{ e }}</div>{% endfor %}
@@ -470,21 +485,28 @@ def create_app(db_path=None):
             data, errors = src.parse_source_form(request.form)
             if not errors:
                 data["titel"] = g.titel
-                src.create_source(db(), data)
-                flash("Bron opgeslagen. De eerste controle volgt binnen een minuut.")
+                _, nieuw = src.create_source(db(), data)
+                if nieuw:
+                    flash("Bron opgeslagen. De eerste controle volgt binnen een minuut.")
+                else:
+                    flash("Deze feed stond al bij de bronnen. Hij is aan deze titel gekoppeld, de instellingen zijn niet veranderd.")
                 return redirect(url_for("sources"))
             return _form_page("Bron toevoegen", request.form, errors)
         return _form_page("Bron toevoegen", {"category": "Overig", "groep": "nl", "frequency_minutes": 60, "active": "on"}, [])
 
     @app.route("/bronnen/<int:source_id>/bewerken", methods=["GET", "POST"])
     def source_edit(source_id):
-        row = db().execute("SELECT * FROM sources WHERE id = ? AND titel = ?", (source_id, g.titel)).fetchone()
+        row = db().execute(
+            """SELECT s.*, bt.category, bt.groep, bt.voedselfilter FROM sources s
+               JOIN bron_titels bt ON bt.source_id = s.id AND bt.titel = ? WHERE s.id = ?""",
+            (g.titel, source_id),
+        ).fetchone()
         if row is None:
             abort(404)
         if request.method == "POST":
             data, errors = src.parse_source_form(request.form)
             if not errors:
-                src.update_source(db(), source_id, data)
+                src.update_source(db(), source_id, data, g.titel)
                 flash("Bron bijgewerkt.")
                 return redirect(url_for("sources"))
             return _form_page("Bron bewerken", request.form, errors, source_id)
@@ -493,12 +515,15 @@ def create_app(db_path=None):
     @app.route("/bronnen/<int:source_id>/verwijderen", methods=["GET", "POST"])
     def source_delete(source_id):
         conn = db()
-        row = conn.execute("SELECT * FROM sources WHERE id = ? AND titel = ?", (source_id, g.titel)).fetchone()
+        row = conn.execute(
+            """SELECT s.* FROM sources s JOIN bron_titels bt ON bt.source_id = s.id AND bt.titel = ?
+               WHERE s.id = ?""", (g.titel, source_id),
+        ).fetchone()
         if row is None:
             abort(404)
         if request.method == "POST":
-            count = src.delete_source(conn, source_id)
-            flash(f"Bron verwijderd, samen met {count} artikelen.")
+            src.delete_source(conn, source_id, g.titel)
+            flash("Bron verwijderd uit deze titel.")
             return redirect(url_for("sources"))
         body = """
 <h2>Bron verwijderen</h2>
@@ -509,9 +534,29 @@ def create_app(db_path=None):
 """
         return _render("Verwijderen", body, name=row["name"], count=src.count_items(conn, source_id))
 
+    @app.route("/bronnen/kopieer", methods=["POST"])
+    def source_copy():
+        van = request.form.get("van", "")
+        groepen = [x for x in request.form.getlist("groep") if x in src.GROUPS]
+        if van not in TITELS or van == g.titel or not groepen:
+            flash("Kies een andere titel en minstens één groep om te kopiëren.")
+            return redirect(url_for("sources"))
+        conn = db()
+        bronnen = conn.execute(
+            f"""SELECT s.id, bt.category, bt.groep, bt.voedselfilter FROM sources s
+                JOIN bron_titels bt ON bt.source_id = s.id AND bt.titel = ?
+                WHERE bt.groep IN ({",".join("?" * len(groepen))})
+                  AND s.id NOT IN (SELECT source_id FROM bron_titels WHERE titel = ?)""",
+            [van, *groepen, g.titel],
+        ).fetchall()
+        for row in bronnen:
+            src.koppel_bron(conn, row["id"], g.titel, dict(row))
+        flash(f"{len(bronnen)} bronnen gekopieerd van {TITELS[van].LOGO_TEKST}.")
+        return redirect(url_for("sources"))
+
     @app.route("/bronnen/<int:source_id>/inschakelen", methods=["POST"])
     def source_reactivate(source_id):
-        if db().execute("SELECT 1 FROM sources WHERE id = ? AND titel = ?", (source_id, g.titel)).fetchone() is None:
+        if db().execute("SELECT 1 FROM bron_titels WHERE source_id = ? AND titel = ?", (source_id, g.titel)).fetchone() is None:
             abort(404)
         src.reactivate_source(db(), source_id)
         flash("Bron staat weer aan. De eerstvolgende controle volgt binnen een minuut.")
