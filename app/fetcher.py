@@ -183,13 +183,16 @@ def fetch_feed(conn, source, now):
         cur = conn.execute(
             """INSERT OR IGNORE INTO items
                    (source_id, url, title, lead, published_at, found_at, sort_at, dedupe_key)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               SELECT ?, ?, ?, ?, ?, ?, ?, ?
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM seen_items WHERE source_id = ? AND dedupe_key = ?)""",
             (
                 source["id"], link, title, lead,
                 iso(published) if published else None,
                 iso(now),
                 iso(published or now),
                 dedupe_key,
+                source["id"], dedupe_key,
             ),
         )
         new_items += cur.rowcount

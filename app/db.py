@@ -7,7 +7,7 @@ chronologisch werkt.
 
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -63,6 +63,14 @@ CREATE TRIGGER IF NOT EXISTS items_ad AFTER DELETE ON items BEGIN
     VALUES ('delete', old.id, old.title, COALESCE(old.lead, ''));
 END;
 
+-- Sleutels van artikelen die we ooit hebben opgeslagen, ook nadat ze zijn opgeruimd,
+-- zodat een oud artikel uit een feed niet opnieuw als nieuw wordt toegevoegd.
+CREATE TABLE IF NOT EXISTS seen_items (
+    source_id INTEGER NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    PRIMARY KEY (source_id, dedupe_key)
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -113,6 +121,19 @@ def utcnow():
 
 def iso(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def prune_old_items(conn, now=None, days=30):
+    """Verwijdert artikelen ouder dan `days` dagen; hun sleutels blijven in seen_items."""
+    cutoff = iso((now or utcnow()) - timedelta(days=days))
+    conn.execute(
+        "INSERT OR IGNORE INTO seen_items (source_id, dedupe_key) "
+        "SELECT source_id, dedupe_key FROM items WHERE sort_at < ?",
+        (cutoff,),
+    )
+    cur = conn.execute("DELETE FROM items WHERE sort_at < ?", (cutoff,))
+    conn.commit()
+    return cur.rowcount
 
 
 def parse_iso(value):

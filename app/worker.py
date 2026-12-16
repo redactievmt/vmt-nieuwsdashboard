@@ -12,7 +12,7 @@ import time
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
-from .db import connect, init_db, iso, utcnow
+from .db import connect, init_db, iso, prune_old_items, utcnow
 from .fetcher import FetchError, fetch_favicon, fetch_feed
 
 log = logging.getLogger("nieuws.worker")
@@ -181,6 +181,7 @@ def drain(conn, now=None):
 def main():
     init_db()
     logging.basicConfig(level=logging.INFO)
+    last_prune = 0.0
     while True:
         try:
             queued = run_scheduler()
@@ -188,6 +189,10 @@ def main():
                 log.info("%s taken klaargezet", queued)
             conn = connect()
             drain(conn)
+            if time.time() - last_prune > 24 * 3600:
+                removed = prune_old_items(conn)
+                log.info("%s artikelen ouder dan 30 dagen verwijderd", removed)
+                last_prune = time.time()
             conn.close()
         except Exception:
             log.exception("Planner of worker mislukt; we proberen het over een minuut opnieuw")

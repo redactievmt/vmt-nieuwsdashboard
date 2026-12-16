@@ -383,3 +383,26 @@ def test_favicon_via_html_link_als_fallback(tmp_path, monkeypatch):
     fetcher.fetch_favicon(7, "https://vak.example/")
     assert (tmp_path / "7.ico").read_bytes() == b"PNGDATA"
     assert "https://vak.example/static/ico.png" in calls
+
+
+def test_oude_artikelen_worden_opgeruimd_en_komen_niet_terug(db):
+    from app.db import prune_old_items
+    now = datetime.now(UTC)
+    bron = _source(db, name="Opruim", category="Competitor")
+    _add_item(db, bron, "Recent artikel", iso(now - timedelta(days=2)))
+    _add_item(db, bron, "Oud artikel", iso(now - timedelta(days=40)))
+    conn = connect(db)
+    assert prune_old_items(conn, now=now) == 1
+    titels = [r["title"] for r in conn.execute("SELECT title FROM items")]
+    assert titels == ["Recent artikel"]
+    # Het oude artikel staat nog in de feed: het mag niet opnieuw als nieuw worden toegevoegd.
+    oud_key = conn.execute("SELECT dedupe_key FROM seen_items").fetchone()
+    assert oud_key is not None
+    cur = conn.execute(
+        """INSERT OR IGNORE INTO items (source_id, url, title, lead, published_at, found_at, sort_at, dedupe_key)
+           SELECT ?, 'u', 'Oud artikel', '', NULL, ?, ?, 'Oud artikel'
+           WHERE NOT EXISTS (SELECT 1 FROM seen_items WHERE source_id = ? AND dedupe_key = ?)""",
+        (bron, iso(now), iso(now), bron, "Oud artikel"),
+    )
+    assert cur.rowcount == 0
+    conn.close()
