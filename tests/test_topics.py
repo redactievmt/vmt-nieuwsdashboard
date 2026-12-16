@@ -23,5 +23,5 @@ def test_unknown_topic_matches_nothing():
 
 
 def test_sql_helper_takes_title_and_lead():
-    assert topic_match("verpakken", "Plastic verpakking", "")
-    assert not topic_match("verpakken", "Koffie", "")
+    assert topic_match("vmt", "verpakken", "Plastic verpakking", "")
+    assert not topic_match("vmt", "verpakken", "Koffie", "")

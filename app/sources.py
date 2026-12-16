@@ -77,11 +77,12 @@ def parse_source_form(form):
 def create_source(conn, data, now=None):
     now = now or utcnow()
     cur = conn.execute(
-        """INSERT INTO sources (name, page_url, feed_url, category, groep, voedselfilter, frequency_minutes,
+        """INSERT INTO sources (name, page_url, feed_url, category, titel, groep, voedselfilter, frequency_minutes,
                window_start, window_end, ignore_robots, active, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
         (
-            data["name"], data["page_url"], data["feed_url"], data["category"], data.get("groep", "nl"),
+            data["name"], data["page_url"], data["feed_url"], data["category"], data.get("titel", "vmt"),
+            data.get("groep", "nl"),
             data.get("voedselfilter", "streng"), data["frequency_minutes"], data["window_start"], data["window_end"],
             data["ignore_robots"], iso(now),
         ),

@@ -12,7 +12,7 @@ from flask import Flask, Response, abort, flash, g, redirect, render_template_st
 
 from . import sources as src
 from .db import connect, init_db, iso, utcnow
-from .topics import COLUMNS, KOP, LOGO_BESTAND, LOGO_TEKST, TOPICS, food_pass, matches as topic_matches
+from .topics import STANDAARD_TITEL, TITELS, food_pass_voor, matches_voor
 from .worker import TZ
 
 PAGE_SIZE = 50
@@ -31,15 +31,15 @@ def has_cjk(text):
     return bool(text) and _CJK.search(text) is not None
 
 
-def topic_match(slug, title, lead):
-    return topic_matches(slug, title, lead)
+def topic_match(titel, slug, title, lead):
+    return matches_voor(TITELS[titel], slug, title, lead)
 
 
-def food_match(mode, title, lead):
-    return food_pass(mode, title, lead)
+def food_match(titel, mode, title, lead):
+    return food_pass_voor(TITELS[titel], mode, title, lead)
 
 
-LOGO_PATH = os.path.join(os.path.dirname(__file__), "static", LOGO_BESTAND)
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 
 
 BASE = """<!doctype html>
@@ -57,6 +57,7 @@ header strong{font-weight:600;font-size:16px}
 .logo-box{background:#fff;border-radius:4px;padding:4px 8px;display:inline-flex;align-items:center}
 .logo-box img{display:block}
 header a{color:#fff;text-decoration:none;opacity:.85} header a:hover{opacity:1}
+header a.actief{opacity:1;font-weight:700;text-decoration:underline}
 main{max-width:1400px;margin:0 auto;padding:20px}
 .columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:start}
 .column h3{font-size:16px;text-transform:uppercase;letter-spacing:.04em;color:#e6007e;margin:22px 0 4px}
@@ -90,7 +91,7 @@ form.stack input[type=text],form.stack select{width:100%;box-sizing:border-box}
 <body>
 <header>{% if has_logo %}<span class="logo-box"><img src="{{ url_for('static', filename=logo_bestand) }}" alt="{{ logo_tekst }}" height="22"></span>{% else %}<span class="logo">{{ logo_tekst }}</span>{% endif %}<strong>{{ kop }}</strong>
 <a href="{{ url_for('news') }}">Nieuws</a>
-<a href="{{ url_for('sources') }}">Bronnen</a><a href="{{ url_for('logout') }}">Uitloggen</a></header>
+<a href="{{ url_for('sources') }}">Bronnen</a>{% for t in titel_tabs %}<a class="{{ 'actief' if t.on }}" href="{{ url_for('kies_titel', naam=t.naam) }}">{{ t.label }}</a>{% endfor %}<a href="{{ url_for('logout') }}">Uitloggen</a></header>
 <main>
 {% with messages = get_flashed_messages() %}{% for m in messages %}<div class="ok">{{ m }}</div>{% endfor %}{% endwith %}
 {{ body|safe }}
@@ -143,10 +144,24 @@ def create_app(db_path=None):
     init_db(db_path)
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path
-    app.jinja_env.globals["has_logo"] = os.path.exists(LOGO_PATH)
-    app.jinja_env.globals["kop"] = KOP
-    app.jinja_env.globals["logo_tekst"] = LOGO_TEKST
-    app.jinja_env.globals["logo_bestand"] = LOGO_BESTAND
+
+    @app.context_processor
+    def titel_context():
+        titel = getattr(g, "titel", STANDAARD_TITEL)
+        cfg = TITELS[titel]
+        return {
+            "kop": cfg.KOP,
+            "logo_tekst": cfg.LOGO_TEKST,
+            "logo_bestand": cfg.LOGO_BESTAND,
+            "has_logo": os.path.exists(os.path.join(STATIC_DIR, cfg.LOGO_BESTAND)),
+            "titel_tabs": [{"naam": naam, "label": c.LOGO_TEKST, "on": naam == titel} for naam, c in TITELS.items()],
+        }
+
+    @app.before_request
+    def huidige_titel():
+        kies = session.get("titel", STANDAARD_TITEL)
+        g.titel = kies if kies in TITELS else STANDAARD_TITEL
+
     password = os.environ.get("NIEUWS_PASSWORD")
     # Sessiesleutel: eigen NIEUWS_SECRET, anders afgeleid van het wachtwoord (nooit een vaste standaard).
     app.secret_key = os.environ.get("NIEUWS_SECRET") or hashlib.sha256(
@@ -207,12 +222,18 @@ def create_app(db_path=None):
         session.clear()
         return redirect(url_for("login"))
 
+    @app.route("/titel/<naam>")
+    def kies_titel(naam):
+        if naam in TITELS:
+            session["titel"] = naam
+        return redirect(url_for("news"))
+
     def db():
         if "conn" not in g:
             g.conn = connect(app.config["DB_PATH"])
             g.conn.create_function("has_cjk", 1, has_cjk)
-            g.conn.create_function("topic_match", 3, topic_match)
-            g.conn.create_function("food_match", 3, food_match)
+            g.conn.create_function("topic_match", 4, topic_match)
+            g.conn.create_function("food_match", 4, food_match)
         return g.conn
 
     @app.teardown_request
@@ -233,7 +254,8 @@ def create_app(db_path=None):
         if period not in PERIODS:
             period = "30dagen"
         text = request.args.get("q", "").strip()
-        valid_topics = {slug for slug, _l, _p in TOPICS}
+        cfg = TITELS[g.titel]
+        valid_topics = {slug for slug, _l, _p in cfg.TOPICS}
         topics = []
         for slug in request.args.get("onderwerp", "").split(","):
             if slug in valid_topics and slug not in topics:
@@ -253,18 +275,18 @@ def create_app(db_path=None):
         else:
             cutoff = now - timedelta(days=30)
 
-        where = ["i.sort_at >= ?", "NOT has_cjk(i.title)"]
-        params = [iso(cutoff)]
+        where = ["i.sort_at >= ?", "s.titel = ?", "NOT has_cjk(i.title)"]
+        params = [iso(cutoff), g.titel]
         fts = _fts_query(text)
         if fts:
             where.append("i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
             params.append(fts)
         if topics:
             # Meerdere onderwerpen combineren: een artikel hoort erbij als het bij één van de gekozen onderwerpen past.
-            where.append("(" + " OR ".join("topic_match(?, i.title, COALESCE(i.lead, ''))" for _ in topics) + ")")
-            params.extend(topics)
+            where.append("(" + " OR ".join("topic_match(?, ?, i.title, COALESCE(i.lead, ''))" for _ in topics) + ")")
+            params.extend(x for slug in topics for x in (g.titel, slug))
         if not breed:
-            where.append("food_match(s.voedselfilter, i.title, COALESCE(i.lead, ''))")
+            where.append("food_match(s.titel, s.voedselfilter, i.title, COALESCE(i.lead, ''))")
         base_where = " AND ".join(where)
         base_params = list(params)
 
@@ -283,7 +305,7 @@ def create_app(db_path=None):
         full_where = " AND ".join(where)
 
         col_totals = {}
-        for key, _label in COLUMNS:
+        for key, _label in cfg.COLUMNS:
             col_totals[key] = conn.execute(
                 f"SELECT COUNT(*) FROM items i JOIN sources s ON s.id = i.source_id WHERE {full_where} AND s.groep = ?",
                 params + [key],
@@ -293,7 +315,7 @@ def create_app(db_path=None):
 
         today = now.astimezone(TZ).date()
         columns = []
-        for key, label in COLUMNS:
+        for key, label in cfg.COLUMNS:
             rows = conn.execute(
                 f"""SELECT i.*, s.name AS source_name, s.id AS source_id
                     FROM items i JOIN sources s ON s.id = i.source_id
@@ -318,7 +340,7 @@ def create_app(db_path=None):
                  for r in chip_rows if r["cat"].lower() not in VERBORGEN_CATEGORIEEN]
         topic_chips = [{"label": "Ook algemeen nieuws: aan" if breed else "Ook algemeen nieuws: uit",
                         "href": link(breed="" if breed else "1"), "on": breed}]
-        for slug, label, _pattern in TOPICS:
+        for slug, label, _pattern in cfg.TOPICS:
             on = slug in topics
             new = [t for t in topics if t != slug] if on else topics + [slug]
             topic_chips.append({"label": label, "href": link(onderwerp=",".join(new)), "on": on})
@@ -384,7 +406,8 @@ def create_app(db_path=None):
     def sources():
         rows = db().execute(
             """SELECT s.*, (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id) AS items
-               FROM sources s ORDER BY s.active DESC, s.category, s.name"""
+               FROM sources s WHERE s.titel = ? ORDER BY s.active DESC, s.category, s.name""",
+            (g.titel,),
         ).fetchall()
         body = """
 <p><a class="btn" href="{{ url_for('source_new') }}">Bron toevoegen</a></p>
@@ -411,7 +434,8 @@ def create_app(db_path=None):
         return _render("Bronnen", body, rows=rows, freq=src.FREQUENCIES, groepen=src.GROUPS)
 
     def _form_page(title, values, errors, source_id=None):
-        categories = [r["category"] for r in db().execute("SELECT DISTINCT category FROM sources ORDER BY category")]
+        categories = [r["category"] for r in db().execute(
+            "SELECT DISTINCT category FROM sources WHERE titel = ? ORDER BY category", (g.titel,))]
         body = """
 <h2>{{ title }}</h2>
 {% for e in errors %}<div class="error">{{ e }}</div>{% endfor %}
@@ -445,6 +469,7 @@ def create_app(db_path=None):
         if request.method == "POST":
             data, errors = src.parse_source_form(request.form)
             if not errors:
+                data["titel"] = g.titel
                 src.create_source(db(), data)
                 flash("Bron opgeslagen. De eerste controle volgt binnen een minuut.")
                 return redirect(url_for("sources"))
@@ -453,7 +478,7 @@ def create_app(db_path=None):
 
     @app.route("/bronnen/<int:source_id>/bewerken", methods=["GET", "POST"])
     def source_edit(source_id):
-        row = db().execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        row = db().execute("SELECT * FROM sources WHERE id = ? AND titel = ?", (source_id, g.titel)).fetchone()
         if row is None:
             abort(404)
         if request.method == "POST":
@@ -468,7 +493,7 @@ def create_app(db_path=None):
     @app.route("/bronnen/<int:source_id>/verwijderen", methods=["GET", "POST"])
     def source_delete(source_id):
         conn = db()
-        row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        row = conn.execute("SELECT * FROM sources WHERE id = ? AND titel = ?", (source_id, g.titel)).fetchone()
         if row is None:
             abort(404)
         if request.method == "POST":
@@ -486,6 +511,8 @@ def create_app(db_path=None):
 
     @app.route("/bronnen/<int:source_id>/inschakelen", methods=["POST"])
     def source_reactivate(source_id):
+        if db().execute("SELECT 1 FROM sources WHERE id = ? AND titel = ?", (source_id, g.titel)).fetchone() is None:
+            abort(404)
         src.reactivate_source(db(), source_id)
         flash("Bron staat weer aan. De eerstvolgende controle volgt binnen een minuut.")
         return redirect(url_for("sources"))
